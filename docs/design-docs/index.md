@@ -20,7 +20,7 @@
 | `backend` | [DESIGN.md](../../backend/docs/DESIGN.md) / [SESSION_MANAGER.md](../../backend/docs/SESSION_MANAGER.md) / [API.md](../../backend/docs/API.md) / [table.md](../../backend/docs/table.md) | [core](../../backend/core/DECISIONS.md) / [routes](../../backend/routes/DECISIONS.md) / [services](../../backend/services/DECISIONS.md) / [crud](../../backend/crud/DECISIONS.md) | 已验证（2026-11-25） |
 | `frontend` | [DESIGN.md](../../frontend/docs/DESIGN.md) | [lib](../../frontend/src/lib/DECISIONS.md) / [components](../../frontend/src/components/DECISIONS.md) | 已验证（2026-11-24） |
 | `scripts` | [local-dev-and-testing.md](../references/local-dev-and-testing.md) / [DEVLOG.md](../../scripts/docs/DEVLOG.md) | [scripts/docs/DECISIONS.md](../../scripts/docs/DECISIONS.md) | 已验证（2026-11-24） |
-| `.github`（CI） | [DESIGN.md](../../.github/docs/DESIGN.md) | [.github/docs/DECISIONS.md](../../.github/docs/DECISIONS.md) | 已验证（2026-11-24） |
+| `.github`（CI） | [DESIGN.md](../../.github/docs/DESIGN.md) | [.github/docs/DECISIONS.md](../../.github/docs/DECISIONS.md) | 已验证（2026-11-25） |
 
 ## 维护规则
 
