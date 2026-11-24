@@ -1,5 +1,11 @@
 # 脚本开发日志
 
+## 2026-11-25
+
+新增 [文档门禁](../check_docs.py) 与[测试](../tests/test_check_docs.py)，检查贡献指南、文档骨架、链接、决策收录、归档与文风。
+
+验证：`python3 scripts/check_docs.py` 清零（22 份知识文档、14 份模块 `DECISIONS.md`、111 条链接 0 断链）；`scripts/tests` 与 `.github/tests` 共 11 项全部通过。
+
 ## 2026-09-18
 
 安装脚本原先没有安装 storage 和 embeddings 扩展依赖，导致服务虽可探活，文档索引生成却缺少运行时。现统一安装 storage、agent[dev,embeddings] 和 document_service[dev,embeddings]。

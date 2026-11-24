@@ -27,7 +27,7 @@
 - `frontend/next-env.d.ts` 当前受 Git 跟踪，`next build` 与 `next dev` 会在开发/生产路径间自动改写该文件，提交前不要误暂存；同时保持 `storage/data/`、`*.sqlite3` 与 `experiments/` 未跟踪，公开仓库禁止提交真实业务 PDF/DOCX 与大体积演示视频（详见 [document_processor/docs/DECISIONS.md](../../document_service/document_processor/docs/DECISIONS.md)）。
 - 根 README 演示效果优先使用仓库内静态截图（`docs/assets/*.png`），不使用仓库相对路径 `<video>` 标签或 `img.shields.io` 远程 SVG。本机长期复用的 `agent-gate` 环境中，`pip check` 可能报告历史遗留非主链路包（如 `marker-pdf`、`dedoc`）冲突，不阻断 5 服务运行。
 
-## 代理、模型端点避坑
+## 代理、模型端点与文档门禁
 
 - 本机开启代理时，`curl` 调本地端口加 `--noproxy '*'`；调用模型 API 若报 `httpx.RemoteProtocolError` 或 `openai.APIConnectionError` 且堆栈经过 `httpcore/_sync/http_proxy.py`，用 `env -u HTTP_PROXY -u HTTPS_PROXY -u ALL_PROXY -u http_proxy -u https_proxy -u all_proxy` 清代理直连重试。
 - Hugging Face 公开模型下载若因本机隐式 token 报 401，在根目录 `.env` 中设 `HF_HUB_DISABLE_IMPLICIT_TOKEN=1`。
@@ -38,3 +38,4 @@
   - 生产固定 `streaming=True`（部分端点非流式 tool call 会返回裸 SSE 字符串）。
   - 已移除 DeepSeek `thinking` / `reasoning_content` 专有适配，接入默认开启思考模式的 DeepSeek 端点会因未回传 `reasoning_content` 报 400。
   - 多上游轮询且无通道粘性的中转代理会导致 Prompt Cache 命中恒为 0。
+- 仓库知识文档门禁：`python3 scripts/check_docs.py`（校验必需骨架、链接锚点、模块 `DECISIONS.md` 收录、归档计划决策迁出与文风预算，回归测试见 `scripts/tests/test_check_docs.py`）。
