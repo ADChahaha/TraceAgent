@@ -2,6 +2,8 @@
 
 ## 2026-11-25
 
+全仓配置从 `.env` 切换为单文件 `config.toml`：根目录新增模板 [config.example.toml](../../config.example.toml) 并在 `.gitignore` 忽略 `config.toml`；在 `shared/traceagent_shared/config.py` 新增基于 Python 3.11 标准库 `tomllib` 的统一配置读取器与 `--shell-exports` CLI；`scripts/start.sh`、`storage`、`shared`、`document_service`、`agent`、`backend` 与 `.github/workflows/ci.yml` 统一接入 `config.toml` 并移除运行态对 `.env` 的读取，保留显式进程环境变量覆盖能力。
+
 新增 [文档门禁](../check_docs.py) 与[测试](../tests/test_check_docs.py)，检查贡献指南、文档骨架、链接、决策收录、归档与文风。
 
 验证：`python3 scripts/check_docs.py` 清零（22 份知识文档、14 份模块 `DECISIONS.md`、111 条链接 0 断链）；`scripts/tests` 与 `.github/tests` 共 11 项全部通过。

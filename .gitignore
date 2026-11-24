@@ -29,6 +29,7 @@ venv/
 *_venv/
 .env
 .env.*
+config.toml
 
 # Large local OCR/model artifacts
 agent/service/document_processor/models/
