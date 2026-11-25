@@ -12,13 +12,16 @@ document_service/document_processor/
 |-- pdf/
 |   |-- __init__.py
 |   |-- converter.py
-|   \-- html.py
+|   |-- html.py
+|   |-- html_blocks.py
+|   \-- html_tables.py
 |-- docx/
 |   |-- __init__.py
 |   \-- docx_processor.py
 |-- README.md
 \-- docs/
     |-- API.md
+    |-- DECISIONS.md
     |-- DESIGN.md
     |-- DEVLOG.md
     \-- design/

@@ -9,7 +9,7 @@
 - 资源含文档树归档 `documents.zip`（成员为 `documents/...` 逻辑路径）、`index/`、`manifest.json` 及 `raw/<filename>` 原始文件。读取端把归档整包解到内存虚拟文件系统，模型只能浏览 `documents/`，索引引用保存相对路径。
 - manifest 固定 embedding 模型、后端和分块配置。问答加载已有索引，仅对 query 做 embedding，不重建文档向量。
 - 问答完成、失败、取消都不删除资源。首版不做内容去重、自动过期和删除 API；资源管理不依赖 `task_id`。
-- agent 通过共享包 `traceagent_shared.object_store.S3ObjectStore`（boto3）访问 storage 服务，endpoint 由 `S3_ENDPOINT_URL` 配置，默认 `http://localhost:9000`。
+- agent 通过共享包 `traceagent_shared.object_store.S3ObjectStore`（boto3）访问 storage 服务，endpoint 由 `config.toml` `[storage].endpoint_url` 或环境变量 `S3_ENDPOINT_URL` 配置，默认 `http://localhost:9000`。
 
 ## 问答运行时
 
@@ -31,8 +31,8 @@
 
 ## 对外接口与迁移
 
-- 文档服务接口：`DocumentResourceService.PrepareResources`，一次发送多个 `filename`/`bytes`，返回资源定位数组（`documents.zip` 归档，不再内联返回 HTML），默认监听 `127.0.0.1:8002`。
-- agent 服务接口：`AgentService.ChatCompletion`，输入 `resource_refs`（`[{type, location}]`）+ `messages`，输出 `CompletionEvent` 服务端流，默认监听 `127.0.0.1:8001`。
+- 文档服务接口：`DocumentResourceService.PrepareResources`（上传/删除并发布 `documents.zip` 与索引）与 `DocumentResourceService.ReadBlocks`（按块读取原文），默认监听 `127.0.0.1:8002`。
+- agent 服务接口：`AgentService.ChatCompletion`（`resource_refs` + `messages` 输出 `CompletionEvent` 服务端流）与 `AgentService.GenerateTitle`（无状态异步生成会话标题），默认监听 `127.0.0.1:8001`。
 - 采用标准 gRPC Health 探活，两服务各自注册 Health 名称；不提供问答查询或能力查询 RPC。
 - 不再提供 FastAPI、HTTP 路由和 SSE；旧问答 `documents` 输入不保留。
 - backend 分别通过两个 gRPC client 连接两服务；取消通过原 gRPC call 定位执行，无需按 completion ID 路由。

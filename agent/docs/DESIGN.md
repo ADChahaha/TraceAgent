@@ -15,7 +15,7 @@ AgentService.ChatCompletion(resource_refs + messages)
 
 ## 主题文档
 
-- [模块边界](design/modules.md)：22 个核心文件职责与 storage 交接方式
+- [模块边界](design/modules.md)：核心文件职责与 storage 交接方式
 - [传输与部署](design/deployment.md)：`grpc.aio` 启停、64 MiB 消息上限、共享协议 wheel 与取消传播
 - [资源与运行时](design/lifecycle-and-runtime.md)：`res_*` 桶结构、问答运行时流、gRPC 接口与迁移变化
 

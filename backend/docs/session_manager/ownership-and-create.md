@@ -31,10 +31,11 @@ FastAPI shutdown -> registry.close -> manager.close -> runtime.cancel / wait_clo
 
 | 文件 | 输入、处理与输出 |
 | --- | --- |
-| `routes/chat.py` | JSON/multipart 校验，调用 `get_or_create` + manager 命令，输出 SSE 或 JSON |
+| `routes/chat.py` | JSON/multipart 校验，经服务层与 manager 编排输出 SSE 或 JSON（禁止直连 `crud`） |
+| `protocols.py`、`session_catalog.py`、`user_errors.py` | DIP 抽象协议、最近会话列表查询与对外错误脱敏 |
 | `session_registry.py` | Manager 状态机（`CREATING`/`READY`/`CLOSING`）、加载权、回收与启动恢复，不含业务逻辑 |
 | `turn_runtime.py` | 自治执行体：建轮事务、事件配组落库、终态收口与广播，自带事务壳 |
-| `session_manager.py` | 6 类命令 FIFO 串行、订阅、`pending_cancel` 补发、`fail` 损坏出口及非入队只读通道 |
+| `session_manager.py`、`session_resource_mixin.py`、`session_files.py`、`session_title.py`、`session_title_worker.py` | 命令 FIFO 串行、文件上传/只读通道、异步标题生成、订阅、`pending_cancel` 补发与 `fail` 损坏出口 |
 | `turn_view.py` | 过程事件折叠成当前轮 items，输出深拷贝快照 |
 | `subscription.py` | 独立有界队列，发布不阻塞，等待者取消不丢事件 |
 | `session_history.py` | 读取 `chat_messages` 与 `chat_turns` 渲染历史轮，不常驻 manager |

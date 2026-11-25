@@ -1,6 +1,6 @@
 # 共享对象存储与配置设计
 
-`traceagent_shared` 负责两类无业务语义的共享基础设施：对象存储封装（`object_store.py`）与全仓统一配置加载器（`config.py`）。
+`traceagent_shared` 负责两类无业务语义的共享基础设施：对象存储封装（`object_store.py`）与全仓统一配置加载器（`config.py`、`config_values.py`、`config_exports.py`）。
 
 ## 统一配置（`config.toml`）
 

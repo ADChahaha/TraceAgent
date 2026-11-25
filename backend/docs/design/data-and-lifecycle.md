@@ -4,7 +4,7 @@
 
 ## 数据访问边界
 
-事务入口 `transaction()` 和业务 SQL 统一放在 `crud/crud.py`；service 通过 `with crud.transaction(db)` 将相关操作组合为原子提交，`core/db.py` 负责连接与数据库初始化：
+事务入口 `transaction()` 位于 `crud/crud.py`，业务 SQL 按表拆分为 `crud/{sessions,resources,turns}.py` 并由 `crud/crud.py` 统一聚合导出；service 通过 `with crud.transaction(db)` 将相关操作组合为原子提交，`core/db.py` 负责连接与数据库初始化：
 
 ```text
 Registry.start -> list_sessions_needing_recovery / list_unfinished_turns -> 遗留轮次收口（error 写入 chat_turns）

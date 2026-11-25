@@ -20,6 +20,7 @@
 | `service/file_extraction_agent/core/contracts.py` | 模型与工具调用协议、单一 `BoundModel`、异步工具、消息输出和 JSON 类型，不承担执行 |
 | `service/file_extraction_agent/core/messages.py` | 提示词、历史转换、响应校验、终止信号与消息 JSON 归一化 |
 | `service/file_extraction_agent/core/model_invocation.py` | 单次模型调用、流式聚合和失败结果 |
+| `service/file_extraction_agent/core/title.py` | 会话标题轻量模型流式生成、回退 `[model]` 配置与成对符号清洗 |
 | `service/file_extraction_agent/core/executor.py` | 工具并行执行、共享超时、逐项结果回调与取消清理 |
 | `service/file_extraction_agent/core/graph.py` | LangGraph 状态、单次请求/指数退避/工具节点、路由及节点停止检查 |
 | `service/file_extraction_agent/core/tools/workspace.py` | 资源定位解析、`documents.zip` 拉取、workspace payload 序列化与还原 |
@@ -27,7 +28,7 @@
 | `service/file_extraction_agent/core/tools/embedding.py` | 清单配置和索引读取校验、payload 序列化与检索工具工厂 |
 | `service/file_extraction_agent/core/tools/worker.py` | 统一工具子进程入口：operation 分发 `prepare`/`ls`/`grep`/`read`/`search_embedding` |
 | `service/file_extraction_agent/core/tools/ov_embedder.py` | 纯 OpenVINO 查询编码器（tokenizer + IR + mean pooling + L2） |
-| `traceagent_shared.object_store`（`shared/`） | `ObjectStore` 接口 + `S3ObjectStore`（boto3）+ Archive/Composite store + `s3://` URL 解析 |
+| `traceagent_shared`（`shared/`） | `object_store`（`ObjectStore`/`S3ObjectStore`/Archive/Composite 与 `s3://` 解析）及 `config`（`config.toml` 统一加载与环境变量覆盖） |
 
 ## 服务交接
 

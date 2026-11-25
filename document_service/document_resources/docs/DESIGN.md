@@ -10,7 +10,7 @@
 
 校验与发布成功后才写新 raw、删除目标 raw，并返回全部资源引用。backend 在处理完成后更新 DB；每轮 agent 调用从 DB 读取 session 全部资源引用。解析、embedding 或本地校验失败不改变桶；逐对象发布或后续 raw 写入失败仍没有远端回滚。已有产物损坏时拒绝补传，不静默重算。
 
-`documents.py` 负责 HTML 到编号目录与 Markdown；`index.py` 负责 tokenizer 分块及向量构建；`model.py` 按 model_id/backend 缓存模型，分块与编码复用同一个模型实例。生成包不导入 agent。
+`documents.py`（协同 `html_tree.py`）负责 HTML 到编号目录与 Markdown；`index.py` 负责 tokenizer 分块及向量构建；`model.py` 按 model_id/backend 缓存模型，分块与编码复用同一个模型实例；`protocols.py` 定义依赖倒置抽象协议（`ObjectStoreFactory`/`TextEmbedder`/`DocumentParser`），具体 S3 客户端装配统一收口于 `document_service/main.py`。生成包不导入 agent。
 
 ## 纯删除
 
@@ -22,7 +22,7 @@ manifest 的 `document_roots` 映射原文件名到一级文档目录。旧清�
 
 ## 对象布局
 
-通过共享 ObjectStore 写入独立 storage 服务，endpoint 由 `S3_ENDPOINT_URL` 配置。对象布局为：
+通过共享 ObjectStore 写入独立 storage 服务，endpoint 由 `config.toml` `[storage].endpoint_url` 或环境变量 `S3_ENDPOINT_URL` 配置。对象布局为：
 
 - `documents.zip`：成员路径保留 `documents/...`，是 agent 唯一可浏览的文档树。
 - `index/index.json`：模型 ID、维度和 chunks；covered_files 相对 documents。

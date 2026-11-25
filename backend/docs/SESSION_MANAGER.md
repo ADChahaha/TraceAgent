@@ -4,7 +4,7 @@
 
 ## 主题文档
 
-- [所有权与建轮](session_manager/ownership-and-create.md)：manager/runtime 所有权、8 文件职责、`exclusive-create` 与 `runtime.begin`
+- [所有权与建轮](session_manager/ownership-and-create.md)：manager/runtime 所有权、核心模块职责、`exclusive-create` 与 `runtime.begin`
 - [资源与串行事务](session_manager/resources-and-concurrency.md)：上传/删除与读路径、两层串行化、`manager.fail()`、`cancel` 与 CRUD 事务
 - [上下文与 Resume](session_manager/context-and-resume.md)：消息配对提交、`TurnView`/`Subscription`、`GET /resume` 冻结轮次一致性
 - [取消容量与参考](session_manager/lifecycle-and-limits.md)：取消/回收/重启收口、`BackendSettings` 默认阈值、测试覆盖与 Codex 参考

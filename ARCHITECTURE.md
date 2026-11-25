@@ -8,7 +8,7 @@
 | --- | --- | --- | --- |
 | `agent_proto/` | 无 | 唯一共享 gRPC 契约（`traceagent-protocol` wheel） | 不依赖任何业务包 |
 | `storage/` | `127.0.0.1:9000` | 本地纯 Python S3 兼容 HTTP 对象存储（`storage/data`） | 不 import 业务代码，不理解文档或会话语义 |
-| `shared/` | 无 | 共享 `ObjectStore` / `S3ObjectStore` / 归档封装（`traceagent-shared`） | 不含文档解析、向量构建或问答逻辑 |
+| `shared/` | 无 | 共享 `ObjectStore` / `S3ObjectStore` / 归档封装与 `config.toml` 统一配置加载（`traceagent-shared`） | 不含文档解析、向量构建或问答逻辑 |
 | `document_service/` | `127.0.0.1:8002` | PDF/DOCX 解析、Markdown 树、分块向量化与资源发布 | 不 import `agent`，不暴露用户 HTTP API |
 | `agent/` | `127.0.0.1:8001` | 无状态单轮 LangGraph 文档问答与子进程只读工具 | 不 import `document_service`，不管理多轮会话状态 |
 | `backend/` | `127.0.0.1:8000` | SQLite 持久化、`SessionManager` / `TurnRuntime` 编排与 SSE | 不做文档解析与模型推理，不透传 `raw` 给 `agent` |
@@ -16,7 +16,7 @@
 
 ## 单向分层与运行时拓扑
 
-代码静态依赖严格单向向下，平级业务服务之间互不 import：
+代码静态依赖严格单向向下，平级业务服务之间互不 import（跨包与包内分层、依赖倒置及 300 行单文件上限由 [scripts/check_architecture.py](scripts/check_architecture.py) 机械校验）：
 
 ```text
 第 1 层（契约与存储基础）: agent_proto / storage / shared
