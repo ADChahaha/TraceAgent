@@ -9,6 +9,12 @@
 - `title` 优先返回持久化的模型总结标题；未落库的旧会话或未提问会话由接口按首条用户问题、首个文件名或 `Untitled workspace` 自动派生，绝不返回 UUID。
 - `limit` 默认 100，允许 1-200，越界返回 422。不依赖浏览器缓存，也不加载会话执行器；打开具体会话使用 `/resume`。
 
+## `POST /chat/sessions` 与文件管理
+
+- `POST /chat/sessions` 创建空会话（`status="ready"`），返回 `{"session_id":"..."}`。
+- `POST /chat/sessions/{session_id}/files` 接收 `multipart/form-data`（可重复字段 `file`/`files`，支持 PDF/DOCX，默认累计上限 20 个文件、总计 32 MiB），由 `SessionManager` 串行队列内校验累计配额并调用 `DocumentResourceService.PrepareResources`，成功后原子替换会话资源引用并返回 `{"resources":[...]}`。
+- `DELETE /chat/sessions/{session_id}/files/{resource_id}` 仅允许删除 `raw` 类型原始文件，调用 `PrepareResources` 裁剪归档与向量后返回 `{"resource_id":"...","resources":[...]}`。上传或删除失败不修改现有资源，会话仍可继续重试。
+
 ## `POST /chat/completion`
 
 JSON 请求示例：
@@ -17,11 +23,9 @@ JSON 请求示例：
 {"content":"总结文档","session_id":"已有会话 ID","run_options":{"tool_execution_timeout":120}}
 ```
 
-- `content` 必填且不可为空白；省略 `session_id` 创建新会话，传入已有 `session_id` 创建下一轮。每次 POST 均按新提交处理，拿到 `session_id` 后断线改用 `GET /resume` 恢复。
-- `run_options` 当前仅支持正的有限数 `tool_execution_timeout`。
-- 文件上传支持 `multipart/form-data`（文本字段同上，`run_options` 为 JSON 文本；`file`/`files` 可重复，支持 PDF/DOCX，默认最多 20 个文件、总计 32 MiB）。
-- 上传或删除走 document service 的 `PrepareResources`，成功后替换会话资源引用，有新文件的 queued turn 随后调用 agent service 的 `ChatCompletion`。失败会话需上传新文件重试；同一 session 有活跃轮时新提交冲突。
-- 返回 `text/event-stream`，首帧快照含 `session_id`、`state.active_turn_id` 与 `state.turns`。
+- 仅接收 `application/json`（`content`、`session_id` 均必填且不可为空白，不允许额外字段）；需先由 `POST /chat/sessions` 创建会话，缺失 `session_id` 或传 `files` 返回 422，会话不存在返回 404，同一 session 有活跃轮时返回 409。
+- `run_options` 当前仅支持正的有限数 `tool_execution_timeout`；每次 POST 按新轮次提交处理，拿到流后断线改用 `GET /resume` 恢复。
+- 返回 `text/event-stream`，首帧快照含 `session_id`、`state.active_turn_id`、`state.title`、`state.resources` 与 `state.turns`。
 
 ## `POST /cancel`
 
@@ -35,8 +39,8 @@ JSON 请求示例：
 {"session_id":"s1","turn_id":"t1","status":"cancelled"}
 ```
 
-- 先提交本地终态再取消对应 gRPC call；`turn_id` 必填以防旧页面取消新轮。
-- 已终结 turn 返回原终态（幂等）。资源准备中取消会终止准备并将 session 标为 `failed`，后续需上传新文件。
+- 登记挂起取消并触发原 gRPC `call.cancel()`，由 `TurnRuntime` 条件提交终态并清 `active_turn_id` 后补发响应；`turn_id` 必填以防旧页面取消新轮。
+- 已终结 turn 返回原终态（幂等）；`turn_id` 不存在返回 404，非当前活跃轮返回 409。
 - 只操作已加载会话；会话缺失或空闲已回收返回 404，不触发冷加载。
 
 ## 失败边界与辅助端点

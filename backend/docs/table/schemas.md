@@ -7,7 +7,7 @@
 | 字段 | 类型 | 说明 |
 | --- | --- | --- |
 | `id` | `TEXT PRIMARY KEY` | 会话 ID |
-| `status` | `TEXT NOT NULL` | 会话粗粒度状态（`processing`/`ready`/`running`/`failed`） |
+| `status` | `TEXT NOT NULL` | 会话粗粒度状态（`ready`/`running`，重启恢复时由 `running` 重置为 `ready`） |
 | `active_turn_id` | `TEXT` | 当前活跃 turn 辅助索引（非数据库锁或唯一并发事实来源） |
 | `title` | `TEXT` | 模型总结或降级生成的会话可读标题（可空；启动时对旧库自动幂等补列） |
 | `created_at` / `updated_at` | `TEXT NOT NULL` | 创建时间 / 最近更新时间 |
@@ -20,6 +20,7 @@
 | `session_id` | `TEXT NOT NULL` | 外键指向 `chat_sessions(id)` |
 | `type` | `TEXT NOT NULL` | 资源类型（`raw`/`documents`/`index`，以返回引用为准） |
 | `location` | `TEXT NOT NULL` | 资源位置或产物内容，原样存取 |
+| `size_bytes` | `INTEGER NOT NULL DEFAULT 0` | `raw` 原始文件字节数（旧库启动时自动补列），用于累计上传大小限额校验 |
 | `created_at` | `TEXT NOT NULL` | 创建时间 |
 
 约束：`UNIQUE(session_id, type, location)` 防止同会话重复资源。

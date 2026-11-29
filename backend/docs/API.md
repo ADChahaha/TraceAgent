@@ -4,7 +4,7 @@
 
 ## 主题文档
 
-- [会话、提交与取消](api/sessions-and-completion.md)：`GET /chat/sessions`、`POST /chat/completion`、`POST /cancel` 与失败边界
+- [会话、提交与取消](api/sessions-and-completion.md)：`GET`/`POST /chat/sessions`、`/files`、`POST /chat/completion`、`POST /cancel` 与失败边界
 - [文件与文档读取](api/documents-and-files.md)：`/blocks`、`/files/{resource_id}`、`/documents`、`/documents/full`、`/documents/content`
 - [恢复与 SSE](api/resume-and-sse.md)：`GET /resume`、`session.snapshot` / `session.event` 格式与连接生命周期
 

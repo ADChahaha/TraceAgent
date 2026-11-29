@@ -31,7 +31,7 @@ FastAPI shutdown -> registry.close -> manager.close -> runtime.cancel / wait_clo
 
 | 文件 | 输入、处理与输出 |
 | --- | --- |
-| `routes/chat.py` | JSON/multipart 校验，经服务层与 manager 编排输出 SSE 或 JSON（禁止直连 `crud`） |
+| `routes/chat.py` | 校验 JSON（completion/cancel）与 multipart（files），经服务层与 manager 编排输出 SSE 或 JSON（禁止直连 `crud`） |
 | `protocols.py`、`session_catalog.py`、`user_errors.py` | DIP 抽象协议、最近会话列表查询与对外错误脱敏 |
 | `session_registry.py` | Manager 状态机（`CREATING`/`READY`/`CLOSING`）、加载权、回收与启动恢复，不含业务逻辑 |
 | `turn_runtime.py` | 自治执行体：建轮事务、事件配组落库、终态收口与广播，自带事务壳 |
@@ -45,11 +45,11 @@ FastAPI shutdown -> registry.close -> manager.close -> runtime.cancel / wait_clo
 
 ```text
 POST /chat/completion（content、session_id、run_options）
-  -> Registry 取得创建权（不存在时锁内写 CREATING，锁外创建/恢复 Manager；无 session_id 新建）
-  -> manager 校验内容与有限正数超时，确认无活跃轮（failed 会话需新文件），分配 turn_id 并构造 runtime
+  -> Registry 取得创建权（不存在时锁内写 CREATING，锁外加载既有会话或抛 NotFoundError）
+  -> manager 校验内容与有限正数超时，确认无活跃轮，分配 turn_id 并构造 runtime
   -> runtime.begin 事务：写 turn、用户消息、置 in_progress、认领 active_turn_id
   -> 等待 begun 信号确认提交后登记订阅并返回
 ```
 
-- 每次 POST 均建新轮，有活跃轮时冲突拒绝；首帧前断线且未拿到 `session_id` 时重提可能建独立会话（不做去重）。
+- 每次 POST 均建新轮，有活跃轮时冲突拒绝；未先经 `POST /chat/sessions` 建会话而传未知 `session_id` 时返回 404，省略 `session_id` 返回 422。
 - 创建权为 exclusive-create：`CREATING` 期间并发请求立即冲突；显式取消创建协程会 abort 创建权并由创建方关闭未注册 manager（浏览器断开不等同协程取消）。冷 `GET /resume` 共用该入口。

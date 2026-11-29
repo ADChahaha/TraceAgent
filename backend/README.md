@@ -3,7 +3,8 @@
 backend 用 SessionManager 管理多轮会话，通过独立 document service 准备资源、通过独立 agent service 执行任务。浏览器关闭后任务继续；GET /resume 读取数据库历史、合并当前轮快照并订阅后续事件。
 
 ```text
-文件上传 → document service.PrepareResources → session 资源引用
+创建会话 → POST /chat/sessions → 返回 session_id
+文件上传/删除 → POST/DELETE /chat/sessions/{id}/files → PrepareResources → session 资源引用
 问题 → POST /chat/completion → manager 创建 turn
   → agent service.ChatCompletion → 事件落库 → SSE
 重新打开 → GET /resume → 历史与当前轮快照 → 后续 SSE
@@ -37,7 +38,7 @@ python -m uvicorn backend.main:app --host 127.0.0.1 --port 8000 --workers 1
 
 ## 接口与验证
 
-执行接口为 POST /chat/completion、GET /resume、POST /cancel，另保留 GET /healthz、GET /capabilities。旧 /qa/tasks 已移除，前端需要迁移。
+核心接口为 `GET`/`POST /chat/sessions`、`POST`/`GET`/`DELETE` 会话文件与文档读取接口（`/files`、`/documents`、`/blocks`）、`POST /chat/completion`、`GET /resume`、`POST /cancel`，另保留 `GET /healthz`、`GET /capabilities`（旧 `/qa/tasks` 已移除）。
 
 ```powershell
 python -m pytest backend/tests -q
