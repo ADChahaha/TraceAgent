@@ -18,8 +18,8 @@ TurnRuntime.run（自治）
 
 - 上传、删除、替换均为队列命令，对同一会话严格串行；资源准备失败不改会话资源、不启轮次，调用方可重试。
 - 下发 agent 的 `resource_path` 与 `resources.prepared` payload 只含 bundle 引用（`documents`/`index`）；`raw` 留在会话资源清单用于删除和限额校验。
-- 只读通道不入命令队列：`download_file`（raw-only 经 ObjectStore 读回字节）、`list_documents`（解析 `documents.zip` 成员）、`read_document`（按整文件 key 取全文）与 `read_block`（段落回溯），bucket/key 均绑定本会话引用，跨会话不可达。
-- gRPC 仅用 `PrepareResources`、`ReadBlocks`、`ChatCompletion` 与 `GenerateTitle`，取消用原 `call.cancel()`；`agent_completion_id` 只作关联，不用于重连远端执行。
+- 只读通道不入命令队列：`download_file`（raw-only 经 `ObjectStore` 读回字节）、`list_documents`（经 `AsyncKnowledgeStore.list_documents` 查知识库节点）、`read_document`（经 `AsyncKnowledgeStore.read_block` 读单节点）、`read_full_document`（经 `AsyncKnowledgeStore.full_document` 取自然排序全篇）与 `read_blocks`（经 `AsyncKnowledgeStore.read_blocks` 段落回溯），bucket 与位置均严格绑定本会话资源引用，跨会话不可达；不再下载 `documents.zip` 或调用 `document_service` 读块。
+- gRPC 仅用 `PrepareResources`、`ChatCompletion` 与 `GenerateTitle`，取消用原 `call.cancel()`；`agent_completion_id` 只作关联，不用于重连远端执行。
 
 ## 串行化与事务边界
 

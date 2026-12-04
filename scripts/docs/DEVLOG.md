@@ -1,5 +1,9 @@
 # 脚本开发日志
 
+## 2026-12-04
+
+扩展 `scripts/arch_lint/` 架构门禁支持第 1 层知识库依赖倒置检查：在 [rules.py](../arch_lint/rules.py) 与 [python_checks.py](../arch_lint/python_checks.py) / [python_package_rules.py](../arch_lint/python_package_rules.py) 新增 `CONCRETE_KNOWLEDGE_STORE_SYMBOLS` 检查，禁止 `document_service`、`agent`、`backend` 在各自 `main.py` 装配根之外直接导入或调用 `HttpKnowledgeStore`、`AsyncHttpKnowledgeStore`、`build_knowledge_store`、`build_async_knowledge_store` 与 `KnowledgeStoreEngine`，并将失效的 `document_resources.reader` 从领域模块表移除；同步在 [test_check_architecture.py](../tests/test_check_architecture.py) 补齐回归测试。
+
 ## 2026-11-25
 
 新增架构与单文件行数上限机械门禁：参考 OpenAI Harness Engineering 新增 [scripts/check_architecture.py](../check_architecture.py) 及 `scripts/arch_lint/{rules,file_limits,python_checks,frontend_checks}.py` 与 [test_check_architecture.py](../tests/test_check_architecture.py)，机械校验全仓非忽略手写文件（`.py`/`.ts`/`.tsx`/`.js`/`.jsx`/`.css`，含测试，仅豁免 `*_pb2*.py`）<= 300 行、顶层 7 包单向分层、各包内分层与依赖倒置原则（DIP）、前端单向分层与零循环依赖，并在 `.github/workflows/ci.yml` 增加前置 `repo-gates` job 同步执行文档与架构门禁。

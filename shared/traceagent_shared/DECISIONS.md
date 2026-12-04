@@ -2,11 +2,11 @@
 
 归属 [共享对象存储设计](../docs/DESIGN.md)，记录共享对象存储与归档封装层的长期取舍。
 
-## 1. 抽离无业务语义的共享基础设施层（对象存储与 `config.toml` 加载器）
+## 1. 抽离无业务语义的共享基础设施层（对象存储、知识库客户端与 `config.toml` 加载器）
 
-- 决定：`traceagent_shared` 仅封装 `ObjectStore`、`S3ObjectStore`、`ArchiveObjectStore`、`CompositeObjectStore`、`parse_resource_path` 与基于 Python 3.11 标准库 `tomllib` 的单文件配置加载器 `config.py`，不理解文档解析、索引或问答业务。
-- 原因：消除 `storage`、`document_service`、`agent`、`backend` 之间的重复 S3 封装与分散配置解析，保持业务服务不互相 import。
-- 排除：在各服务内分别维护 S3 客户端或独立配置解析逻辑，或把文档树与 embedding 逻辑放进共享层。
+- 决定：`traceagent_shared` 封装 `ObjectStore`、`S3ObjectStore`、`parse_resource_path`、基于 `httpx` 的 `KnowledgeStore` / `AsyncKnowledgeStore` / `HttpKnowledgeStore` / `AsyncHttpKnowledgeStore`（与 `S3ObjectStore` 共享 `bucket_prefix` 规则，并于本地回环端点禁用环境变量代理），以及基于 Python 3.11 标准库 `tomllib` 的单文件配置加载器 `config.py`，不理解文档解析、索引或问答业务；移除旧内存归档封装 `ArchiveObjectStore` 与 `CompositeObjectStore`。
+- 原因：消除 `storage`、`document_service`、`agent`、`backend` 之间的重复 S3 / 知识库 HTTP 封装与分散配置解析，保持业务服务不互相 import；同时避免本机存在 `ALL_PROXY=socks5://...` 而未装 `socksio` 时本地回环调用失败，以及跨事件循环复用旧 `httpx.AsyncClient` 导致连接异常。
+- 排除：在各服务内分别维护 S3 / HTTP 客户端或独立配置解析逻辑；保留双份 zip 读取兼容封装；或把文档树与 embedding 逻辑放进共享层。
 
 ## 2. 仅在实例客户端移除 `add_expect_header` 处理器
 

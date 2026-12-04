@@ -11,9 +11,12 @@
 ```text
 HTTP 请求
   -> FastAPI 路由（storage/main.py）
-  -> DirectoryObjectStore（storage/core/object_store.py）
-  -> 本地目录：数据根/storage/data 下，一个 bucket = 一个子目录，key = 桶内相对路径
+  -> S3 路由：DirectoryObjectStore（storage/core/object_store.py） -> bucket/key 本地对象目录
+  -> /kb 知识库路由（storage/knowledge_routes.py）：KnowledgeStoreEngine（storage/core/knowledge_store.py）
+     -> 同桶根目录下 notebook.sqlite（manifest / sources / nodes / blocks / chunks）
 ```
+
+### S3 兼容对象存储端点
 
 端点与 S3 语义对应（响应遵循 S3 wire 协议，boto3 可直接访问）：
 
@@ -26,6 +29,25 @@ DELETE /{bucket}/{key}            -> delete_object（删除）
 GET    /{bucket}?list-type=2&prefix= -> list_objects_v2（XML 列表）
 GET    /healthz                   -> 探活
 ```
+
+### 会话知识库端点（`/kb/{bucket}/...`）
+
+在 S3 通配路由 `/{bucket:path}` 之前挂载固定前缀 `/kb`，按会话桶承载结构化解析树与向量索引（同桶 SQLite WAL 模式，按桶 `RLock` 串行写事务，最后一份源文件删除时自动清理 `notebook.sqlite` 与 `-wal`/`-shm`）：
+
+```text
+GET  /kb/{bucket}/manifest        -> 读取清单（version / embedding_model / dimension / revision / sources）
+POST /kb/{bucket}/upsert          -> 单事务增量写入/替换源文件目录树、正文块与 float32 向量
+POST /kb/{bucket}/delete          -> 单事务按 filenames 删除源文件关联目录树、块与向量（无残留自动删库）
+GET  /kb/{bucket}/ls              -> 列目录直接子项（参数 path / 可选 source_ids + filter_sources）
+POST /kb/{bucket}/grep            -> 按行不区分大小写精确子串匹配（参数 query / scope / max_results / 可选 source_ids）
+GET  /kb/{bucket}/read            -> 按虚拟文档路径读取单块原文（参数 key / 可选 source_ids + filter_sources）
+POST /kb/{bucket}/read-blocks     -> 按 block key 列表批量读正文块（校验 documents/ 子路径）
+POST /kb/{bucket}/search          -> float32 向量余弦相似度检索（numpy 矩阵点积，支持 top_k / source_ids）
+GET  /kb/{bucket}/documents       -> 列出全部节点键与 UTF-8 字节长度 byte_size（按自然序排序）
+GET  /kb/{bucket}/documents/full  -> 读取整篇文档自然排序的正文块列表（参数 key / 可选 source_ids + filter_sources）
+```
+
+注意：原始 PDF/DOCX 二进制仍存入 `raw/` 对象键，不写入 `notebook.sqlite`。损坏或非 SQLite 格式的 `notebook.sqlite` 在建表/打开阶段统一映射为 HTTP `409 Conflict`（`KnowledgeBaseCorruptError`），不回退为空库。
 
 安全边界：
 
@@ -47,16 +69,15 @@ GET    /healthz                   -> 探活
 - 已显式配置非空 `S3_ENDPOINT_URL` 时，脚本使用该外部服务，不启动本地 storage；外部服务由部署者管理。
 - 脚本以 `exec` 启动服务，记录的 PID 就是服务进程，退出时统一终止并等待它们，不停止外部 storage。
 
-## 与 agent 的关系
+## 与上层服务的关系
 
-- agent 通过 `boto3`（endpoint 指向本服务）访问 storage。
-- 资源定位数组 `[{type, location}]` 的 `location` 即 `s3://<bucket>[/<key>]`，
-  agent 解析出 bucket/key 后经 storage 服务存取。
-- storage 服务不 import agent 或 backend 的任何代码。
+- `document_service`、`agent`、`backend` 通过 `shared` 的 `S3ObjectStore` 访问 `raw/` 等二进制对象，通过 `HttpKnowledgeStore` / `AsyncHttpKnowledgeStore` 访问 `/kb/{bucket}/...` 知识库端点；`storage` 保持第 1 层隔离，不 import 任何业务代码。
+- 进程内按职责拆分为：模式定义与校验（[knowledge_schema.py](../core/knowledge_schema.py)）、只读检索查询（[knowledge_queries.py](../core/knowledge_queries.py)）、增量写入事务（[knowledge_writer.py](../core/knowledge_writer.py)）、引擎生命周期与桶锁（[knowledge_store.py](../core/knowledge_store.py)）与 HTTP 路由（[knowledge_routes.py](../knowledge_routes.py)）。
+- 资源定位数组 `[{type, location}]` 中的 `location` 形如 `s3://<bucket>/documents?rev=<n>` 与 `s3://<bucket>/index?rev=<n>`，上层解析出 bucket 与修订标记后分别读写。
 
 ## 边界与限制
 
-- 首版只实现对象存取，不做版本、副本、配额、加密。
+- 首版对象存储只实现基础 S3 端点，不做版本、副本、配额、加密；知识库默认以单机 `notebook.sqlite` + `numpy` 内存点积检索承载，后续迁移多节点或更大规模索引时再在 `/kb` 协议后替换底层引擎。
 - 单机本地目录，无跨节点共享。
 
-相关：[core/DECISIONS.md](../core/DECISIONS.md)
+相关：[core/DECISIONS.md](../core/DECISIONS.md) · [tests/docs/test_knowledge_store.md](../tests/docs/test_knowledge_store.md)

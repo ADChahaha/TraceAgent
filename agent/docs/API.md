@@ -9,8 +9,8 @@ AgentService.GenerateTitle(question, filenames) -> 复用 [title_model]/[model] 
 取消原 ChatCompletion call -> RPC 取消传播 -> handler 关闭本轮执行流
 ```
 
-`resource_path` 为 `repeated ResourceRef`，每项 `{type, location}`，`location` 形如 `s3://<bucket>[/<key>]`。
-`type` 取值：`documents`（`documents.zip` 归档，成员为 Markdown 文件树）、`index`（embedding 索引）、`raw`（原始上传文件，每文件一项）。资源发布在独立 `storage` 服务上。
+`resource_path` 为 `repeated ResourceRef`，每项 `{type, location}`，`location` 形如 `s3://<bucket>[/<key>][?rev=<n>]`。
+`type` 取值：`documents`（会带 `?rev=<revision>`，对应会话知识库文档目录树）、`index`（`?rev=<revision>`，对应向量索引与清单配置）、`raw`（原始上传文件，每文件一项）。所有数据统一保存在第 1 层 `storage` 服务上。
 
 ## 主题文档
 

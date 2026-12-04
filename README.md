@@ -81,15 +81,15 @@ api_transport = "responses"
 flowchart LR
     UI["Next.js 工作台"] <-->|"HTTP / SSE"| Backend["backend (FastAPI + SQLite)"]
     Backend -->|"PrepareResources (gRPC)"| Doc["document_service (MinerU / python-docx / OpenVINO)"]
-    Doc -->|"raw / documents.zip / index"| S3["storage (S3 兼容)"]
+    Doc -->|"raw / notebook.sqlite"| S3["storage (S3 兼容 + 知识库)"]
     Backend <-->|"ChatCompletion / GenerateTitle (gRPC)"| Agent["agent (LangGraph)"]
-    Agent -->|"按需读取目录树与索引"| S3
+    Agent -->|"按需查询目录树、正文与向量"| S3
 ```
 
 ```text
 agent_proto/       共享 protobuf / gRPC 契约
-storage/           本地 S3 兼容对象存储
-shared/            对象存储客户端与 config.toml 配置加载
+storage/           本地 S3 兼容对象存储与会话知识库（notebook.sqlite）
+shared/            对象存储 / 知识库客户端与 config.toml 配置加载
 document_service/  PDF / DOCX 解析、Markdown 目录树与向量索引构建
 agent/             基于 LangGraph 的文档问答与标题生成服务
 backend/           会话编排、SQLite 持久化与 SSE 流式推送

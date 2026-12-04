@@ -4,12 +4,12 @@
 
 ```text
 DocumentResourceService.PrepareResources(files)
-  -> document_processor -> document_resources -> storage (res_*)
+  -> document_processor -> document_resources -> storage (res_* 的 raw/ + notebook.sqlite)
   -> 返回 resource_refs([{type, location}])
 
 AgentService.ChatCompletion(resource_refs + messages)
-  -> application.stream_completion 校验并 prepare_workspace
-  -> 经 S3ObjectStore 从 storage 读取资源并执行 LangGraph 问答循环
+  -> application.stream_completion 校验并经 KnowledgeReader 读取轻量 manifest 预检
+  -> 按需经 AsyncKnowledgeStore 检索目录树与正文（仅 search_embedding 起轻量编码子进程）
   -> application.stream_execution 生成带 seq 的 CompletionEvent -> gRPC 流
 ```
 

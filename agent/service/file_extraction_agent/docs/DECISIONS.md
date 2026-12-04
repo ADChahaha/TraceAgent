@@ -2,11 +2,11 @@
 
 归属 [文档问答执行设计](DESIGN.md)，记录问答内核、模型装配、提示词边界与工具子进程模块的长期取舍。
 
-## 1. 无状态单轮执行，与 `document_service` 仅通过 `storage` 交接
+## 1. 无状态单轮执行，与 `document_service` 仅通过第 1 层 `storage` 知识库交接
 
-- 决定：问答服务不导入 `document_resources`，只消费 `storage` 中已发布的 `documents.zip` 与 `index/`；不同 RPC 之间不共享可变状态，采用单轮 `ChatCompletion` 风格接口，多轮真值完全归属 `backend` SQLite，LangGraph 仅用于单轮图执行而不挂载持久化 checkpointer。
-- 原因：支持 `agent` 与 `document_service` 独立部署及问答节点无状态水平扩展，避免两端重复持久化会话状态。
-- 排除：在 agent 进程内维护会话与活动 completion 注册表；引入 LangGraph `checkpointer` 或服务端有状态会话协议；在问答侧重新解析文档与重建向量。
+- 决定：问答服务不导入 `document_resources`，在装配根 `agent/main.py` 注入 `AsyncHttpKnowledgeStore`，于 `core/contracts.py` 声明 `KnowledgeContext` 与 `KnowledgeReader` Protocol 保持 `application`/`core` 层依赖倒置，仅消费第 1 层 `storage` 在线知识库（`notebook.sqlite`）的 `manifest` 与按需检索端点（不再下载 `documents.zip` 与全量 `vectors.npy`）；不同 RPC 之间不共享可变状态，采用单轮 `ChatCompletion` 风格接口，多轮真值完全归属 `backend` SQLite，LangGraph 仅用于单轮图执行而不挂载持久化 checkpointer。
+- 原因：支持 `agent` 与 `document_service` 独立部署及问答节点无状态水平扩展，同时消除整包归档传输与全量向量经 stdin 重复传入子进程的开销。
+- 排除：在 agent 进程内维护会话与活动 completion 注册表；引入 LangGraph `checkpointer` 或服务端有状态会话协议；在问答侧重新解析文档、重建向量或继续全量拉取 `documents.zip`。
 
 ## 2. 统一标准 `ChatOpenAI`，显式配置与有限超时，移除厂商特化分支
 
@@ -14,11 +14,11 @@
 - 原因：防止内外层重试相乘、跨协议静默切换与上游卡死长期挂起协程，降低厂商特化分支维护成本。
 - 排除：回退读取通用 `API_KEY` 或为 `MODEL` 设硬编码默认值；支持 `MODEL_API_TRANSPORT=auto`；允许无限请求超时；保留多模型自动回退候选列表或厂商定制补丁。
 
-## 3. 每次工具调用走一次性子进程，检索端采用纯 OpenVINO 查询编码
+## 3. 轻量工具直连异步知识库，仅查询编码保留一次性纯 OpenVINO 子进程
 
-- 决定：所有工具通过 `worker_client.run_operation` 启动一次性子进程执行；`search_embedding` 仅依赖 `openvino` + `tokenizers`（不导入 `torch`/`transformers`，冷启约 2.3s，对比 `sentence-transformers` 约 21s），取消或超时在 `finally` 直接 kill 子进程。
-- 原因：以单次子进程开销换取可靠的强杀取消语义、隔离父进程内存与简化并发控制。
-- 排除：在父进程加载查询模型，或首版引入复杂的常驻 worker 进程池。
+- 决定：`ls`、`grep`、`read` 在协程内直接调用注入 `KnowledgeReader` 请求 `/kb/{bucket}/...`，不再为轻量只读工具起子进程；仅 `search_embedding`（当 `dimension > 0` 时）通过 `worker_client.encode_query` 启动一次性子进程执行 `openvino` + `tokenizers` 单条 query 编码（不导入 `torch`/`transformers`，冷启约 2.3s，对比 `sentence-transformers` 约 21s），取消或超时在 `finally` 直接 kill 子进程，拿到向量后再调用 `knowledge_store.search_vectors`。
+- 原因：消除文件遍历与文本读取的进程启停浪费和 stdin 大载荷序列化开销，同时继续以一次性子进程隔离 OpenVINO 查询编码模型的内存尖峰与强杀取消语义。
+- 排除：让 `ls`/`grep`/`read` 继续经由子进程传递整包 `documents.zip`；或在父进程长期常驻加载 OpenVINO 编码模型。
 
 ## 4. 工具全异步化与原生取消传播
 

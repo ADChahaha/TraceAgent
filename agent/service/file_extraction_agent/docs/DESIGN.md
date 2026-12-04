@@ -1,13 +1,13 @@
 # 文档问答执行设计
 
-问答模块消费 document service 已准备的资源定位数组，执行一次模型与工具循环。资源生成由独立 document service 负责，问答包不导入 `document_resources`，只通过 `storage` 服务交接；资源读取与检索集中在工具子进程层。
+问答模块消费 document service 已准备的资源定位数组，执行一次模型与工具循环。资源生成由独立 document service 负责，问答包不导入 `document_resources`，只通过第 1 层 `storage` 知识库（`notebook.sqlite`）只读交接；仅 `search_embedding` 保留一次性子进程执行单条 query 的 OpenVINO 编码。
 
 ```text
 resource_refs([{type, location}]) + messages + model_config / run_options
-  -> routes 适配普通参数 -> application.stream_completion 校验并启动 prepare 子进程
-  -> worker 拉取 documents.zip 与索引，返回 workspace payload
+  -> routes 适配普通参数并透传 AsyncKnowledgeStore -> application.stream_completion 读取轻量 manifest
+  -> 构建 KnowledgeContext(bucket, model_id, backend, dimension)
   -> application 装配模型并消费 stream_execution -> core.loop.run_qa_stream
-  -> LangGraph（agent / retry_wait / tools）产出增量、模型完成与单条工具结果
+  -> LangGraph（agent / retry_wait / tools）按需直接调用 /kb ls/grep/read，或先子进程 encode_query 再调 /kb search
   -> application 归一化带 seq 的 CompletionEvent -> 路由编码 protobuf -> gRPC 流
 ```
 

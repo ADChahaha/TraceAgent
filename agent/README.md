@@ -1,15 +1,15 @@
 # Agent Service
 
-agent 仓库提供两个可独立部署的 gRPC 进程：document service 负责文档准备，agent service 负责路径问答。文档准备把 PDF/DOCX 转为 HTML、Markdown 文件树和 embedding 索引，并发布到独立的 storage 服务（S3 兼容）；问答复用 storage 中的资源，通过服务端流逐条返回 protobuf 事件。
+agent 仓库提供与 `document_service` 平级但独立部署的 gRPC 问答服务。`document_service` 负责将 PDF/DOCX 转为结构化目录树与向量并写入第 1 层 `storage` 在线知识库（`notebook.sqlite`）及 `raw/`；本服务只读取知识库执行按需检索与问答，通过服务端流逐条返回 protobuf 事件。
 
 ```text
-DocumentResourceService.PrepareResources(files: filename + bytes)
-  → document_processor.process → document_resources.prepare_resources
-  → 发布到 storage 服务 → resource_path([{type, location}])（文档树为 documents.zip 归档，不再内联返回 HTML）
+DocumentResourceService.PrepareResources(files, session_id, remove_raw)
+  -> document_processor.process -> document_resources -> storage (raw/ + notebook.sqlite)
+  -> resource_path([{type, location}])（带 ?rev=... 版本标记的定位引用）
 
 AgentService.ChatCompletion(completion_id + resource_path + messages)
-  → 路由适配输入 → application 预检资源、执行问答并生成带 seq 的业务事件 → 路由编码函数编码 protobuf
-  → gRPC CompletionEvent 流 → 关闭本轮执行流，保留文档资源
+  -> 路由适配输入 -> application 预检知识库 manifest、执行问答并生成带 seq 的业务事件 -> 路由编码函数编码 protobuf
+  -> gRPC CompletionEvent 流 -> 关闭本轮执行流，保留知识库资源
 ```
 
 backend 已通过两个独立 gRPC client 分别连接 document service 和 agent service。
@@ -48,12 +48,11 @@ python main.py --check-health 127.0.0.1:8001 --timeout 5
 document service 使用 `DOCUMENT_HOST`、`DOCUMENT_PORT`（默认 8002）、`DOCUMENT_GRPC_WORKERS` 和
 `DOCUMENT_GRPC_MAX_MESSAGE_BYTES`，参数语义与 agent service 相同。
 
-服务使用 `grpc.aio`：RPC 方法与事件等待运行在事件循环中，文档处理通过 `asyncio.to_thread` 执行；问答资源预检和每个问答工具调用由 `python -m service.file_extraction_agent.core.tools.worker` 一次性子进程执行。问答流等待事件不占工作线程，也没有 workers−2 的活动流限制；模型 astream/ainvoke、图执行、工具调度和事件生产都运行在协程中。工具子进程会在调用结束、超时或取消时被 kill。客户端也须配置足够的消息收发上限，尤其是多文件 bytes 上传。当前使用明文 gRPC，与原本机服务部署边界一致。
+服务使用 `grpc.aio`：RPC 方法与事件等待运行在事件循环中，文档处理通过 `asyncio.to_thread` 执行；`ls`/`grep`/`read` 直接经注入的异步知识库客户端检索第 1 层 `notebook.sqlite`，只有语义检索 `search_embedding` 通过 `python -m service.file_extraction_agent.core.tools.worker` 一次性子进程执行单条 query 编码后，再调知识库 `/search` 接口。问答流等待事件不占工作线程，也没有 workers-2 的活动流限制；模型 astream/ainvoke、图执行、工具调度和事件生产都运行在协程中。编码子进程会在调用结束、超时或取消时被 kill。客户端也须配置足够的消息收发上限，尤其是多文件 bytes 上传。当前使用明文 gRPC，与原本机服务部署边界一致。
 
 document service 的准备阶段需要 embedding 依赖；PDF 使用 MinerU，DOCX 使用 python-docx。默认 embedding 后端为 OpenVINO。问答模型默认读取 `config.toml` 的 `[model]`（标题总结可选 `[title_model]`，同名环境变量 `BASE_URL`、`OPENAI_API_KEY`、`MODEL`、`MODEL_API_TRANSPORT=responses|chat_completions` 可覆盖）。PDF 语言由 `[document_service].mineru_lang`（或 `DOCUMENT_PROCESSOR_MINERU_LANG`）指定，默认 japan。
 
-资源发布到独立的 storage 服务（仓库顶层 `storage/`，S3 兼容 HTTP）。agent 通过 boto3
-（`S3_ENDPOINT_URL`，默认 `http://localhost:9000`）访问；先启动 storage 服务再启动 agent。
+资源发布到独立的 storage 服务（仓库顶层 `storage/`，含 S3 兼容端点与 `/kb` 在线知识库接口）。agent 在装配根通过 `AsyncHttpKnowledgeStore`（端点配置与 `S3_ENDPOINT_URL` 一致，默认 `http://localhost:9000`）访问知识库；先启动 storage 服务再启动 agent。
 资源不会随问答完成、失败或取消而删除。backend 使用 `AGENT_SERVICE_TARGET`（默认
 `127.0.0.1:8001`）连接 agent，使用 `DOCUMENT_SERVICE_TARGET`（默认
 `127.0.0.1:8002`）连接 document service；两个服务通过 storage 共享资源。

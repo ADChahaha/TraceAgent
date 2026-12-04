@@ -20,8 +20,8 @@ GET /resume -> Registry 复用或恢复 manager；manager.attach 捕获当前轮
   -> 合并当前轮内存副本 -> 首帧快照 -> 后续增量
 
 GET /chat/sessions/{id}/files/{resource_id}、.../documents、.../documents/content、.../documents/full、.../blocks
-  -> manager 读取通道：raw 经 ObjectStore 按 location 读回；documents 归档按本会话引用解析，跨会话不可达
-  -> full 由 document_view 按一级文档目录自然排序读取全部 Markdown 块并保留 key
+  -> manager 只读通道：raw 经 ObjectStore 按 location 读回；documents 经注入的 AsyncKnowledgeStore 按会话桶直查第 1 层在线知识库（notebook.sqlite），跨会话不可达
+  -> full 由第 1 层 /kb/{bucket}/documents/full 返回按一级文档目录自然排序的全部 Markdown 块并保留 key
 
 POST /cancel -> Registry.get 取得现有 manager（只操作已加载会话）
   -> 提交 cancelled 终态、清空 active_turn_id -> TurnRuntime.cancel -> 原 gRPC call.cancel()
@@ -36,7 +36,7 @@ POST /cancel -> Registry.get 取得现有 manager（只操作已加载会话）
 | `services/protocols.py` | 依赖倒置抽象协议（`DatabaseProtocol`、`AgentGateway`、`DocumentGateway`） |
 | `services/session_catalog.py` | 最近会话目录查询与标题兜底派生 |
 | `services/session_registry.py` | Manager 的 `CREATING`/`READY`/`CLOSING` 状态机、加载权归属、回收和关闭 |
-| `services/session_manager.py`、`session_resource_mixin.py`、`session_files.py`、`session_title.py`、`session_title_worker.py` | 串行命令、文件上传/读取通道、异步标题生成与兜底清洗、故障收口与状态转换 |
+| `services/session_manager.py`、`session_resource_mixin.py`、`session_files.py`、`session_title.py`、`session_title_worker.py` | 串行命令、经 `ObjectStore` 与 `AsyncKnowledgeStore` 的只读通道、异步标题生成与兜底清洗、故障收口与状态转换 |
 | `services/user_errors.py` | 对外 HTTP 与轮次错误分类脱敏，原始异常细节仅记服务端日志 |
 | `services/turn_runtime.py` | 经 `AgentGateway` 消费 gRPC 流，向 manager 汇报事件及收尾 |
 | `services/turn_view.py` | 当前轮展示投影，历史恢复复用同一逻辑 |

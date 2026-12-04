@@ -10,14 +10,14 @@
 
 ## 2. 按服务拆分 RPC，取消走原 `call.cancel()`
 
-- 决定：仅保留 `DocumentResourceService.PrepareResources`、`DocumentResourceService.ReadBlocks`、`AgentService.ChatCompletion` 与无状态标题总结 `AgentService.GenerateTitle`，探活统一用标准 gRPC Health；取消通过原 `ChatCompletion` gRPC `call.cancel()` 传播，`completion_id` 只作格式校验，不提供 `CancelCompletion`、`GetCompletion`、`GetCapabilities`。
-- 原因：避免服务侧维护全局活动 completion 注册表和跨请求状态，让每次调用无状态且易于取消收口；同时将标题模型推理放在 `agent` 侧，维持 `backend` 不直接调用模型的分层边界。
-- 排除：保留独立取消 RPC 和按 `completion_id` 路由的活动任务表；或在 `backend` 直接引入模型 SDK 生成会话标题。
+- 决定：仅保留 `DocumentResourceService.PrepareResources`、`AgentService.ChatCompletion` 与无状态标题总结 `AgentService.GenerateTitle`，探活统一用标准 gRPC Health；取消通过原 `ChatCompletion` gRPC `call.cancel()` 传播，`completion_id` 只作格式校验，不提供 `CancelCompletion`、`GetCompletion`、`GetCapabilities` 或 `ReadBlocks`。
+- 原因：避免服务侧维护全局活动 completion 注册表和跨请求状态，让每次调用无状态且易于取消收口；文档块与全文读取统一下沉至第 1 层 `storage` 知识库（`notebook.sqlite`）只读接口，避免 `backend` 为读几个正文块绕行 `document_service`；同时将标题模型推理放在 `agent` 侧，维持 `backend` 不直接调用模型的分层边界。
+- 排除：保留独立取消 RPC 和按 `completion_id` 路由的活动任务表；保留 `ReadBlocks` gRPC 代理转发；或在 `backend` 直接引入模型 SDK 生成会话标题。
 
 ## 3. 已删字段保留 `reserved`，资源只传 `resource_path`
 
-- 决定：删除的字段编号与名称（`RunOptions.max_tool_calls` 编号 1、`PrepareResourcesResponse.documents` 编号 2，以及 `ChatCompletionRequest` 的 `documents`、`metadata`、`memory`、`task_spec`）均保留为 `reserved`；资源准备响应只返回指向对象存储归档的 `resource_path`，不再内联返回 `Document` HTML。
-- 原因：防止后续字段复用造成线上反序列化冲突或无意重新引入已废弃的旧架构字段，同时避免大文档 HTML 经由 RPC 载荷重复传输。
+- 决定：删除的字段编号与名称（`RunOptions.max_tool_calls` 编号 1、`PrepareResourcesResponse.documents` 编号 2，以及 `ChatCompletionRequest` 的 `documents`、`metadata`、`memory`、`task_spec`）均保留为 `reserved`；资源准备响应只返回指向会话资源与修订版本号的 `resource_path`（`s3://<bucket>/documents?rev=...` 与 `s3://<bucket>/index?rev=...`），不再内联返回 `Document` HTML。
+- 原因：防止后续字段复用造成线上反序列化冲突或无意重新引入已废弃的旧架构字段，同时避免大文档 HTML 经由 RPC 载荷重复传输；带 `?rev=...` 的引用变化可继续触发 `frontend` 刷新文档列表。
 - 排除：直接复用已删字段编号和字段名，或在 RPC 响应中内联文档正文。
 
 ## 4. 现阶段两服务共用单份 `agent.proto` 与单一协议 wheel

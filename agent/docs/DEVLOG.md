@@ -1,4 +1,13 @@
-last updated: 2026-09-19
+last updated: 2026-12-04
+
+## 2026-12-04
+
+- 问答工具层全面切换为第 1 层 `storage` 在线知识库（`notebook.sqlite`）按需查询：
+  - 移除 `core/tools/workspace.py`（不再下载 `documents.zip`、不再拉取全量 `index/vectors.npy` 与传递大 JSON workspace payload）。
+  - `application.resolve_knowledge_context` 仅读取轻量 `manifest` 构建 `KnowledgeContext(bucket, model_id, backend, dimension)` 并透传注入的 `KnowledgeReader`；`ls`/`grep`/`read` 直接在事件循环中异步调 `/kb/{bucket}/...` 查询；`search_embedding` 仅在维度大于 0 时启动一次性 OpenVINO 子进程（`worker.encode_query`）编码单条 query，再将向量送 `/kb/{bucket}/search` 完成点积 Top-K。
+  - `agent/main.py` 注入 `AsyncHttpKnowledgeStore` 并在关闭时调用 `aclose()`；同步新增 [contracts.py](../service/file_extraction_agent/core/contracts.py) 的 `KnowledgeContext`/`KnowledgeReader` Protocol 以维持架构 DIP 边界。
+
+验证：`agent/tests` 全量 188 项通过，`python3 scripts/check_architecture.py` 0 违规，5 服务真实联调多轮 QA 含 `grep`/`search_embedding`/`read` 全部通过。
 
 ## 2026-09-19
 

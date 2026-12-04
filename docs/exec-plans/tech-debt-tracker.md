@@ -10,7 +10,6 @@
 
 | 领域 | 已知限制 / 待清理项 | 来源文档 / 源码 |
 | --- | --- | --- |
-| `document_service` | 会话资源按整桶 `documents.zip` 合并发布，逐对象发布与 `raw/` 写入中途失败无远端原子回滚；同桶并发依赖 `backend` 串行化 | [document_service/docs/DESIGN.md](../../document_service/docs/DESIGN.md) / [document_resources/docs/DECISIONS.md](../../document_service/document_resources/docs/DECISIONS.md) |
 | `document_service` | PDF MinerU 3.1.6 `pipeline` 标题层级偏粗、目录页降级散行；[html_blocks.py](../../document_service/document_processor/pdf/html_blocks.py) 中 `markdown_is_body_subheading` 留有少量日语简章轻量规则，且残留未消费的 `markdown_layout_features`（由 [html.py](../../document_service/document_processor/pdf/html.py) 再导出）；PDF/MinerU 端到端全链路实测待补 | [document_processor/docs/DECISIONS.md](../../document_service/document_processor/docs/DECISIONS.md) |
 | `agent` | 每次 `search_embedding` 调用起一次性 OpenVINO 子进程（冷启约 2.3s、峰值约 420MB），暂未引入常驻 worker 池与并发上限；第三方中转偶发断流与缺失终态信号目前仅靠图内 5 次重试恢复 | [file_extraction_agent/docs/DECISIONS.md](../../agent/service/file_extraction_agent/docs/DECISIONS.md) |
 | `agent` 遗留清理 | [messages.py](../../agent/service/file_extraction_agent/core/messages.py) L39-L40 列出 `ls / grep / read` 未列 `search_embedding`；[test_loop.py](../../agent/tests/file_extraction_agent/test_loop.py) L143-L178 残留英文 system prompt 原文子串快照断言 | [core-beliefs.md](../design-docs/core-beliefs.md) |

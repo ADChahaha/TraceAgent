@@ -1,3 +1,10 @@
+## 2026-12-04 切换读路径至第 1 层 `AsyncKnowledgeStore`，移除 `document_view.py` 与 `ReadBlocks`
+
+- 会话只读通道 `backend/services/session_files.py` 不再下载 `documents.zip` 与调用 `document_service` 的 `ReadBlocks` gRPC，改为通过 `backend/main.py` 注入的 `AsyncKnowledgeStore` 直接查询 `/kb/{bucket}/documents`、`/read`、`/documents/full` 与 `/read-blocks`，并移除 `backend/services/document_view.py` 及 `DocumentGateway.read_blocks`。
+- `list_documents` 保留 `InvalidKnowledgePathError -> ValidationError(422)`、`KnowledgeBaseNotFoundError -> NotFoundError(404)` 与 `KnowledgeStoreError -> DocumentServiceError(502)` 映射；`frontend/` 的 API 路径与 JSON 字段结构保持 100% 不变。
+
+验证：`backend/tests` 全量 124 项通过（含基于真实 `storage` ASGI 传输的 `test_full_document.py`），5 服务实测端到端通过。
+
 ## 2026-11-25 依赖倒置（DIP）边界收口与 300 行模块化拆分
 
 - 依赖倒置与分层收口：新增 [protocols.py](../services/protocols.py) 定义 `DatabaseProtocol`、`AgentGateway` 与 `DocumentGateway` 抽象协议；新增 [session_catalog.py](../services/session_catalog.py) 承接 `GET /chat/sessions` 查询，消除 `routes/chat.py` 跳过 `services` 直连 `crud` 的跨层违规；`SessionManager` 移除内部局部 `build_s3_object_store()` 具体构造，改由装配根 [main.py](../main.py) 统一注入 `ObjectStore`。

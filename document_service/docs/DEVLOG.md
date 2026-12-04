@@ -1,5 +1,15 @@
 # Document Service Devlog
 
+## 2026-12-04
+
+### 迁移至第 1 层在线知识库（`notebook.sqlite`），移除 `documents.zip` 与 `ReadBlocks`
+
+- `document_resources/resources.py` 与 `application.py` 移除 `documents.zip`、`manifest.json` 与 `index/` S3 对象发布及整桶归档读写逻辑，改为通过注入的 `KnowledgeStore` 直接单事务增量写入/更新源文件树与向量（`upsert_sources`）以及按 `source_id` 原子删除（`delete_sources`）；返回引用改用修订查询串 `s3://<bucket>/documents?rev=<n>` 与 `index?rev=<n>`。
+- 删除 `document_resources/reader.py` 及 `routes.py` 中的 `ReadBlocks` RPC 实现；`document_resources/protocols.py` 与装配根 `document_service/main.py` 新增 `KnowledgeStoreFactory` 依赖注入，`scripts/check_architecture.py` 同步纳入知识库具体类 DIP 检查。
+- 补充 [test_documents_tree.py](../tests/test_documents_tree.py) 与 [test_resource_incremental.py](../tests/test_resource_incremental.py) 文档。
+
+验证：`document_service/tests` 78 项全部通过（含 `test_packaging.py`），5 服务实测端到端通过。
+
 ## 2026-11-25
 
 ### 依赖倒置边界收口与 300 行模块化拆分

@@ -81,15 +81,15 @@ api_transport = "responses"
 flowchart LR
     UI["Next.js ワークスペース"] <-->|"HTTP / SSE"| Backend["backend (FastAPI + SQLite)"]
     Backend -->|"PrepareResources (gRPC)"| Doc["document_service (MinerU / python-docx / OpenVINO)"]
-    Doc -->|"raw / documents.zip / index"| S3["storage (S3 互換)"]
+    Doc -->|"raw / notebook.sqlite"| S3["storage (S3 互換 + ナレッジベース)"]
     Backend <-->|"ChatCompletion / GenerateTitle (gRPC)"| Agent["agent (LangGraph)"]
-    Agent -->|"必要に応じてツリーと索引を参照"| S3
+    Agent -->|"ツリー・本文・ベクトルをオンデマンド検索"| S3
 ```
 
 ```text
 agent_proto/       共有 protobuf / gRPC 契約
-storage/           ローカル S3 互換オブジェクトストレージ
-shared/            オブジェクトストレージクライアントと config.toml ローダー
+storage/           ローカル S3 互換オブジェクトストレージおよびセッション知識ベース（notebook.sqlite）
+shared/            オブジェクトストレージ / ナレッジベースクライアントと config.toml ローダー
 document_service/  PDF / DOCX 解析、Markdown ツリーとベクトル索引の構築
 agent/             LangGraph ベースの文書 QA・タイトル生成サービス
 backend/           セッション管理、SQLite 永続化と SSE ストリーミング

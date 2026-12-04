@@ -39,8 +39,8 @@ with grpc.insecure_channel("127.0.0.1:8001", options=[
 
 ## `DocumentResourceService.PrepareResources`
 
-- 一元 RPC：一次传入全部 `filename`/`bytes`，按后缀选 PDF/DOCX，全部解析发布后返回 `resource_path`（`[{type, location}]`）。
-- 文档树发布为单个 `documents.zip`（不再内联 HTML）；`index`/`manifest` 与 `raw` 各自独立对象。
+- 一元 RPC：一次传入全部 `filename`/`bytes` 与可选 `remove_raw`，仅解析新增/替换文件并单事务写入 `storage` 知识库（`notebook.sqlite`），同步更新 `raw/` 后返回全量 `resource_path`（`[{type, location}]`）。
+- 不再生成或打包 `documents.zip`、`manifest.json` 或 S3 `index/` 对象；`documents` 与 `index` 引用携带 `?rev=<revision>` 版本标记。
 - 无分块上传，请求与响应各受消息上限约束；任一文件失败则整组失败不返回定位；已发布资源不随问答删除。
 
 ## `AgentService.ChatCompletion` 请求字段

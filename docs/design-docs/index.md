@@ -12,14 +12,14 @@
 
 | 顶层包 / 子系统 | 一手设计入口 | 模块级决策（`DECISIONS.md`） | 验证状态 |
 | --- | --- | --- | --- |
-| `agent_proto` | [DESIGN.md](../../agent_proto/docs/DESIGN.md) | [agent_proto/DECISIONS.md](../../agent_proto/DECISIONS.md) | 已验证（2026-11-25） |
-| `storage` | [DESIGN.md](../../storage/docs/DESIGN.md) | [storage/core/DECISIONS.md](../../storage/core/DECISIONS.md) | 已验证（2026-11-25） |
-| `shared` | [DESIGN.md](../../shared/docs/DESIGN.md) | [shared/traceagent_shared/DECISIONS.md](../../shared/traceagent_shared/DECISIONS.md) | 已验证（2026-11-25） |
-| `document_service` | [总设计](../../document_service/docs/DESIGN.md) / [API](../../document_service/docs/API.md) / [processor](../../document_service/document_processor/docs/DESIGN.md) / [resources](../../document_service/document_resources/docs/DESIGN.md) | [processor](../../document_service/document_processor/docs/DECISIONS.md) / [resources](../../document_service/document_resources/docs/DECISIONS.md) | 已验证（2026-11-25） |
-| `agent` | [总设计](../../agent/docs/DESIGN.md) / [API](../../agent/docs/API.md) / [问答内核](../../agent/service/file_extraction_agent/docs/DESIGN.md) | [file_extraction_agent](../../agent/service/file_extraction_agent/docs/DECISIONS.md) | 已验证（2026-11-25） |
-| `backend` | [DESIGN.md](../../backend/docs/DESIGN.md) / [SESSION_MANAGER.md](../../backend/docs/SESSION_MANAGER.md) / [API.md](../../backend/docs/API.md) / [table.md](../../backend/docs/table.md) | [core](../../backend/core/DECISIONS.md) / [routes](../../backend/routes/DECISIONS.md) / [services](../../backend/services/DECISIONS.md) / [crud](../../backend/crud/DECISIONS.md) | 已验证（2026-11-29） |
+| `agent_proto` | [DESIGN.md](../../agent_proto/docs/DESIGN.md) | [agent_proto/DECISIONS.md](../../agent_proto/DECISIONS.md) | 已验证（2026-12-04） |
+| `storage` | [DESIGN.md](../../storage/docs/DESIGN.md) | [storage/core/DECISIONS.md](../../storage/core/DECISIONS.md) | 已验证（2026-12-04） |
+| `shared` | [DESIGN.md](../../shared/docs/DESIGN.md) | [shared/traceagent_shared/DECISIONS.md](../../shared/traceagent_shared/DECISIONS.md) | 已验证（2026-12-04） |
+| `document_service` | [总设计](../../document_service/docs/DESIGN.md) / [API](../../document_service/docs/API.md) / [processor](../../document_service/document_processor/docs/DESIGN.md) / [resources](../../document_service/document_resources/docs/DESIGN.md) | [processor](../../document_service/document_processor/docs/DECISIONS.md) / [resources](../../document_service/document_resources/docs/DECISIONS.md) | 已验证（2026-12-04） |
+| `agent` | [总设计](../../agent/docs/DESIGN.md) / [API](../../agent/docs/API.md) / [问答内核](../../agent/service/file_extraction_agent/docs/DESIGN.md) | [file_extraction_agent](../../agent/service/file_extraction_agent/docs/DECISIONS.md) | 已验证（2026-12-04） |
+| `backend` | [DESIGN.md](../../backend/docs/DESIGN.md) / [SESSION_MANAGER.md](../../backend/docs/SESSION_MANAGER.md) / [API.md](../../backend/docs/API.md) / [table.md](../../backend/docs/table.md) | [core](../../backend/core/DECISIONS.md) / [routes](../../backend/routes/DECISIONS.md) / [services](../../backend/services/DECISIONS.md) / [crud](../../backend/crud/DECISIONS.md) | 已验证（2026-12-04） |
 | `frontend` | [DESIGN.md](../../frontend/docs/DESIGN.md) | [lib](../../frontend/src/lib/DECISIONS.md) / [components](../../frontend/src/components/DECISIONS.md) | 已验证（2026-11-25） |
-| `scripts` | [local-dev-and-testing.md](../references/local-dev-and-testing.md) / [DEVLOG.md](../../scripts/docs/DEVLOG.md) | [scripts/docs/DECISIONS.md](../../scripts/docs/DECISIONS.md) | 已验证（2026-11-25） |
+| `scripts` | [local-dev-and-testing.md](../references/local-dev-and-testing.md) / [DEVLOG.md](../../scripts/docs/DEVLOG.md) | [scripts/docs/DECISIONS.md](../../scripts/docs/DECISIONS.md) | 已验证（2026-12-04） |
 | `.github`（CI） | [DESIGN.md](../../.github/docs/DESIGN.md) | [.github/docs/DECISIONS.md](../../.github/docs/DECISIONS.md) | 已验证（2026-11-25） |
 
 ## 维护规则
