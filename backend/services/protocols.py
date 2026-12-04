@@ -57,7 +57,7 @@ class AgentGateway(Protocol):
 
 @runtime_checkable
 class DocumentGateway(Protocol):
-    """文档解析发布与原文块读取网关契约。"""
+    """文档解析与知识库发布网关契约。"""
 
     async def prepare_resources(
         self,
@@ -66,7 +66,5 @@ class DocumentGateway(Protocol):
         files: list[dict[str, Any]],
         remove_raw: Sequence[dict[str, Any]] | None = None,
     ) -> list[dict[str, Any]]: ...
-
-    async def read_blocks(self, *, bucket: str, keys: list[str]) -> list[dict[str, Any]]: ...
 
     async def close(self) -> None: ...

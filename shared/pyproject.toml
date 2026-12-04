@@ -7,7 +7,10 @@ name = "traceagent-shared"
 version = "0.1.0"
 description = "Shared storage primitives for TraceAgent services."
 requires-python = ">=3.11"
-dependencies = ["boto3>=1.35,<2"]
+dependencies = [
+    "boto3>=1.35,<2",
+    "httpx>=0.27,<1",
+]
 
 [tool.setuptools.packages.find]
 where = ["."]

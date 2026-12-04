@@ -11,7 +11,7 @@ from scripts.arch_lint.python_package_rules import (
     check_document_service_file,
 )
 from scripts.arch_lint.rules import (
-    CONCRETE_OBJECT_STORE_SYMBOLS,
+    CONCRETE_STORE_SYMBOLS,
     PACKAGE_ALLOWED_INTERNAL,
     REPO_TOP_MODULES,
     Violation,
@@ -42,7 +42,7 @@ def _extract_python_imports(path: Path, rel: str) -> tuple[list[tuple[int, str, 
             resolved = node.module if node.level == 0 else _resolve_relative_module(rel, node.level, node.module)
             if resolved:
                 imports.append((node.lineno, resolved, names))
-        elif isinstance(node, ast.Attribute) and node.attr in CONCRETE_OBJECT_STORE_SYMBOLS:
+        elif isinstance(node, ast.Attribute) and node.attr in CONCRETE_STORE_SYMBOLS:
             concrete_attrs.append((node.lineno, node.attr))
     return imports, concrete_attrs
 
@@ -77,7 +77,7 @@ def check_python_architecture(repo_root: Path, files: list[Path]) -> list[Violat
         if top_pkg == "backend":
             violations.extend(check_backend_file(rel, imports, concrete_attrs))
         elif top_pkg == "agent":
-            violations.extend(check_agent_file(rel, imports))
+            violations.extend(check_agent_file(rel, imports, concrete_attrs))
         elif top_pkg == "document_service":
             violations.extend(check_document_service_file(rel, imports, concrete_attrs))
     return violations

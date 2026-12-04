@@ -9,35 +9,21 @@ service AgentService {
 
 service DocumentResourceService {
   rpc PrepareResources(PrepareResourcesRequest) returns (PrepareResourcesResponse);
-  rpc ReadBlocks(ReadBlocksRequest) returns (ReadBlocksResponse);
-}
-// 读取会话文档归档内的段落块文本：bucket 为会话桶（res_<session_id>），
-// keys 为归档内 documents/... 形式的 key；不在归档内的 key 返回 found=false。
-message ReadBlocksRequest {
-  string bucket = 1;
-  repeated string keys = 2;
-}
-message BlockContent {
-  string key = 1;
-  string text = 2;
-  bool found = 3;
-}
-message ReadBlocksResponse {
-  repeated BlockContent blocks = 1;
+  // 已下线 ReadBlocks (ReadBlocksRequest, BlockContent, ReadBlocksResponse)，正文与块回读改为直连第 1 层在线知识库。
 }
 message UploadedFile {
   string filename = 1;
   bytes content = 2;
 }
-// 会话级资源准备：bucket 固定为 res_<session_id>，document service 在桶内应用增删并全量重建。
+// 会话级资源准备：bucket 固定为 res_<session_id>，document service 在桶内应用增删并增量更新在线知识库。
 message PrepareResourcesRequest {
   string session_id = 2;
   repeated UploadedFile files = 1;
-  // 要从会话桶中移除的 raw 引用（type 必须为 raw）；移除后以剩余文件重建 bundle。
+  // 要从会话桶中移除的 raw 引用（type 必须为 raw）；移除后按剩余文件裁剪知识库或清理。
   repeated ResourceRef remove_raw = 3;
 }
-// 资源定位：type 表示组成部分（raw=原始文件 / documents=文件树归档 / index=embedding 索引），
-// location 是 s3://<bucket>[/<key>] 形式的定位串。
+// 资源定位：type 表示组成部分（raw=原始文件 / documents=知识库文档视图 / index=知识库向量索引），
+// location 是 s3://<bucket>[/<key>] 形式的定位串（支持携带 ?rev=<revision> 版本参数）。
 message ResourceRef {
   string type = 1;
   string location = 2;

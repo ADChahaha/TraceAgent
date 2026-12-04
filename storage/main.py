@@ -17,7 +17,9 @@ from xml.sax.saxutils import escape
 from fastapi import FastAPI, Request, Response
 from traceagent_shared.config import get_optional_str, load_config
 
+from storage.core.knowledge_store import KnowledgeStoreEngine
 from storage.core.object_store import DirectoryObjectStore, InvalidBucketName, InvalidKey
+from storage.knowledge_routes import create_knowledge_router
 
 
 def _etag(data: bytes) -> str:
@@ -75,7 +77,10 @@ def create_app(data_root: str | Path | None = None) -> FastAPI:
         root = Path(data_root).resolve()
     root.mkdir(parents=True, exist_ok=True)
     store = DirectoryObjectStore(root)
+    kb_engine = KnowledgeStoreEngine(root)
     app = FastAPI(title="storage", version="0.1.0")
+    app.state.knowledge_engine = kb_engine
+    app.include_router(create_knowledge_router(kb_engine))
 
     @app.get("/healthz")
     def healthz() -> dict:

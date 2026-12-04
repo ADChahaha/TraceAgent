@@ -13,18 +13,15 @@ import sqlite3
 import uuid
 from dataclasses import dataclass
 
+from traceagent_shared.knowledge_store import AsyncKnowledgeStore
 from traceagent_shared.object_store import ObjectStore
-
 from backend.crud import crud
 from backend.services.errors import BackendServiceError, ConflictError, NotFoundError
 from backend.services.protocols import AgentGateway, DatabaseProtocol, DocumentGateway
 from backend.services.session_history import ResumeContext
 from backend.services.session_resource_mixin import SessionResourceMixin
 from backend.services.session_title_worker import (
-    collect_raw_filenames,
-    generate_and_persist_title,
-    recover_active_turn,
-    validate_completion_input,
+    collect_raw_filenames, generate_and_persist_title, recover_active_turn, validate_completion_input,
 )
 from backend.services.subscription import Subscription
 from backend.services.turn_runtime import TurnRuntime
@@ -41,10 +38,11 @@ class Command:
 
 class SessionManager(SessionResourceMixin):
     def __init__(self, *, session, resources, database: DatabaseProtocol, agent_client: AgentGateway,
-                 document_client: DocumentGateway, settings, object_store: ObjectStore | None = None):
+                 document_client: DocumentGateway, settings, object_store: ObjectStore | None = None,
+                 knowledge_store: AsyncKnowledgeStore | None = None):
         self.session_id, self.session, self.resources = session["id"], session, resources
         self.database, self.agent_client, self.document_client = database, agent_client, document_client
-        self.object_store, self.settings = object_store, settings
+        self.object_store, self.knowledge_store, self.settings = object_store, knowledge_store, settings
         self.runtime = self.pending_cancel = self.recovery_task = None
         self.subscribers = {}
         self.commands = asyncio.Queue(maxsize=settings.session_command_limit)

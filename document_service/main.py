@@ -15,6 +15,7 @@ from traceagent_shared.config import (
     load_config,
 )
 
+from traceagent_shared.knowledge_store import build_knowledge_store
 from traceagent_shared.object_store import build_s3_object_store
 
 from agent_proto import agent_pb2_grpc
@@ -33,7 +34,10 @@ async def create_server(*, max_message_bytes: int = 64 * 1024 * 1024, warmup: bo
         ("grpc.max_send_message_length", max_message_bytes),
     ])
     agent_pb2_grpc.add_DocumentResourceServiceServicer_to_server(
-        DocumentResourceService(store_factory=build_s3_object_store),
+        DocumentResourceService(
+            store_factory=build_s3_object_store,
+            knowledge_store_factory=build_knowledge_store,
+        ),
         server,
     )
     probe = health.aio.HealthServicer()

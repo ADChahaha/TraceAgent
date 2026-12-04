@@ -1,24 +1,17 @@
-"""会话资源增量构建、删除复用向量与坏索引拒绝保护测试。"""
+"""会话资源增量构建、删除保留编号/向量与坏知识库拒绝保护测试。"""
 
 import importlib
-import io
-import json
-import zipfile
 from types import SimpleNamespace
+import uuid
 
 import numpy as np
 import pytest
-from storage.core.object_store import DirectoryObjectStore
+from traceagent_shared.knowledge_store import KnowledgeBaseCorruptError
 
 
 @pytest.fixture
 def app():
     return importlib.import_module("document_service.document_resources.application")
-
-
-@pytest.fixture
-def store(tmp_path):
-    return DirectoryObjectStore(tmp_path / "storage")
 
 
 @pytest.fixture
@@ -43,10 +36,12 @@ def raw_locations(refs):
 
 
 @pytest.fixture
-def indexed(app, store, parsed, monkeypatch, tmp_path):
-    """生成真实归档与索引，随后禁止解析、模型加载及 raw 下载。"""
+def indexed(app, s3_store, kb_store, parsed, monkeypatch, tmp_path):
+    """写入真实知识库与 raw，随后禁止解析、模型加载及 raw 下载。"""
     from document_service.document_resources import model
 
+    session_id = uuid.uuid4().hex[:10]
+    bucket = f"res_{session_id}"
     monkeypatch.setenv("DOCUMENT_RESOURCES_ROOT", str(tmp_path / "resources"))
     monkeypatch.setenv("EMBEDDING_BACKEND", "torch")
     monkeypatch.setattr(
@@ -57,82 +52,104 @@ def indexed(app, store, parsed, monkeypatch, tmp_path):
             encode=lambda texts: np.arange(1, len(texts) * 2 + 1, dtype=np.float32).reshape(-1, 2),
         ),
     )
-    app.prepare_session_resources("s1", [upload_file(name) for name in ("a.pdf", "b.pdf", "c.pdf")], store=store)
+    app.prepare_session_resources(
+        session_id,
+        [upload_file(name) for name in ("a.pdf", "b.pdf", "c.pdf")],
+        store=s3_store,
+        knowledge_store=kb_store,
+    )
     monkeypatch.setattr(app.processor, "process", lambda *args: pytest.fail("删除不能重新解析"))
     monkeypatch.setattr(model, "get_embedder", lambda **kwargs: pytest.fail("删除不能加载 embedding 模型"))
-    original_get = store.get_object
+    original_get = s3_store.get_object
 
-    def get(bucket, key):
+    def get(bkt, key):
         assert not key.startswith("raw/"), "删除不能下载原文件"
-        return original_get(bucket, key)
+        return original_get(bkt, key)
 
-    monkeypatch.setattr(store, "get_object", get)
-    return store
+    monkeypatch.setattr(s3_store, "get_object", get)
+    return session_id, bucket, s3_store, kb_store
 
 
-@pytest.mark.parametrize("legacy", [False, True])
-def test_remove_reuses_vectors_and_preserves_paths_across_repeated_deletes(app, indexed, legacy):
-    bucket = "res_s1"
-    manifest = json.loads(indexed.get_object(bucket, "manifest.json"))
-    if legacy:
-        manifest.pop("document_roots", None)
-        indexed.put_object(bucket, "manifest.json", json.dumps(manifest).encode())
-    before = json.loads(indexed.get_object(bucket, "index/index.json"))
-    vectors = np.load(io.BytesIO(indexed.get_object(bucket, "index/vectors.npy")))
-    with zipfile.ZipFile(io.BytesIO(indexed.get_object(bucket, "documents.zip"))) as archive:
-        original_files = {key: archive.read(key) for key in archive.namelist()}
+def test_remove_preserves_paths_and_vectors_across_repeated_deletes(app, indexed):
+    session_id, bucket, s3_store, kb_store = indexed
+    before_docs = kb_store.list_documents(bucket)
+    before_search = kb_store.search_vectors(bucket, [1.0, 0.0], top_k=10)["results"]
+
     for name, remaining in [("a.pdf", ["b.pdf", "c.pdf"]), ("b.pdf", ["c.pdf"])]:
-        refs = app.prepare_session_resources("s1", [], [raw_ref(bucket, name)], store=indexed)
+        refs = app.prepare_session_resources(
+            session_id, [], [raw_ref(bucket, name)], store=s3_store, knowledge_store=kb_store
+        )
         assert raw_locations(refs) == [f"s3://{bucket}/raw/{file}" for file in remaining]
-        assert sorted(indexed.list_objects(bucket, "raw/")) == [f"raw/{file}" for file in remaining]
-        meta = json.loads(indexed.get_object(bucket, "index/index.json"))
-        keep = [i for i, chunk in enumerate(before["chunks"]) if chunk["document"].split("-", 1)[1] + ".pdf" in remaining]
-        assert meta["chunks"] == [before["chunks"][i] for i in keep]
-        np.testing.assert_array_equal(np.load(io.BytesIO(indexed.get_object(bucket, "index/vectors.npy"))), vectors[keep])
-        with zipfile.ZipFile(io.BytesIO(indexed.get_object(bucket, "documents.zip"))) as archive:
-            assert {key: archive.read(key) for key in archive.namelist()} == {
-                key: value
-                for key, value in original_files.items()
-                if key.split("/")[1].split("-", 1)[1] + ".pdf" in remaining
-            }
-        assert json.loads(indexed.get_object(bucket, "manifest.json"))["documents"] == remaining
-    app.prepare_session_resources("s1", [], [raw_ref(bucket, "c.pdf")], store=indexed)
-    assert indexed.list_objects(bucket, "") == []
+        assert sorted(s3_store.list_objects(bucket, "raw/")) == [f"raw/{file}" for file in remaining]
+        manifest = kb_store.get_manifest(bucket)
+        assert [s["filename"] for s in manifest["sources"]] == remaining
+        # 未删文档的路径、内容与分数完全保留
+        expected_docs = [doc for doc in before_docs if doc["key"].split("/")[1].split("-", 1)[1] + ".pdf" in remaining]
+        assert kb_store.list_documents(bucket) == expected_docs
+        after_search = kb_store.search_vectors(bucket, [1.0, 0.0], top_k=10)["results"]
+        expected_search = [r for r in before_search if r["document"].split("-", 1)[1] + ".pdf" in remaining]
+        assert after_search == expected_search
+
+    app.prepare_session_resources(
+        session_id, [], [raw_ref(bucket, "c.pdf")], store=s3_store, knowledge_store=kb_store
+    )
+    assert s3_store.list_objects(bucket, "") == []
+    assert kb_store.get_manifest(bucket) is None
 
 
-def test_remove_invalid_index_leaves_raw_and_published_objects_unchanged(app, indexed):
-    indexed.put_object("res_s1", "index/vectors.npy", b"broken")
-    before = {key: indexed.get_object("res_s1", key) for key in indexed.list_objects("res_s1", "") if not key.startswith("raw/")}
-    with pytest.raises(ValueError):
-        app.prepare_session_resources("s1", [], [raw_ref("res_s1", "a.pdf")], store=indexed)
-    assert sorted(indexed.list_objects("res_s1", "raw/")) == ["raw/a.pdf", "raw/b.pdf", "raw/c.pdf"]
-    assert before == {key: indexed.get_object("res_s1", key) for key in before}
+def test_remove_corrupt_kb_leaves_raw_unchanged(app, indexed, monkeypatch):
+    session_id, bucket, s3_store, kb_store = indexed
+    before_docs = kb_store.list_documents(bucket)
+
+    def broken_delete(bkt, filenames):
+        raise KnowledgeBaseCorruptError("corrupt db")
+
+    monkeypatch.setattr(kb_store, "delete_sources", broken_delete)
+    with pytest.raises(KnowledgeBaseCorruptError):
+        app.prepare_session_resources(
+            session_id, [], [raw_ref(bucket, "a.pdf")], store=s3_store, knowledge_store=kb_store
+        )
+    assert sorted(s3_store.list_objects(bucket, "raw/")) == ["raw/a.pdf", "raw/b.pdf", "raw/c.pdf"]
+    assert kb_store.list_documents(bucket) == before_docs
 
 
 def test_remove_multiple_and_unknown_targets_without_rebuilding(app, indexed):
+    session_id, bucket, s3_store, kb_store = indexed
     refs = app.prepare_session_resources(
-        "s1", [], [raw_ref("res_s1", name) for name in ("a.pdf", "c.pdf", "ghost.pdf")], store=indexed
+        session_id,
+        [],
+        [raw_ref(bucket, name) for name in ("a.pdf", "c.pdf", "ghost.pdf")],
+        store=s3_store,
+        knowledge_store=kb_store,
     )
-    assert raw_locations(refs) == ["s3://res_s1/raw/b.pdf"]
-    before = {key: indexed.get_object("res_s1", key) for key in indexed.list_objects("res_s1", "") if not key.startswith("raw/")}
-    assert app.prepare_session_resources("s1", [], [raw_ref("res_s1", "a.pdf")], store=indexed) == refs
-    assert before == {key: indexed.get_object("res_s1", key) for key in before}
+    assert raw_locations(refs) == [f"s3://{bucket}/raw/b.pdf"]
+    rev_before = kb_store.get_manifest(bucket)["revision"]
+    same_refs = app.prepare_session_resources(
+        session_id, [], [raw_ref(bucket, "a.pdf")], store=s3_store, knowledge_store=kb_store
+    )
+    assert same_refs == refs
+    assert kb_store.get_manifest(bucket)["revision"] == rev_before
 
 
-def test_remove_preserves_empty_document_without_vectors(app, store, monkeypatch, tmp_path):
+def test_remove_preserves_empty_document_without_vectors(app, s3_store, kb_store, monkeypatch, tmp_path):
     from document_service.document_resources import model
 
+    session_id = uuid.uuid4().hex[:10]
+    bucket = f"res_{session_id}"
     monkeypatch.setenv("DOCUMENT_RESOURCES_ROOT", str(tmp_path / "resources"))
     monkeypatch.setenv("EMBEDDING_BACKEND", "torch")
     monkeypatch.setattr(model, "get_embedder", lambda **kwargs: SimpleNamespace(tokenize=lambda text: []))
     monkeypatch.setattr(app.processor, "process", lambda file: SimpleNamespace(filename=file.filename, html="<div></div>"))
-    app.prepare_session_resources("s1", [upload_file("a.pdf"), upload_file("b.pdf")], store=store)
-    refs = app.prepare_session_resources("s1", [], [raw_ref("res_s1", "a.pdf")], store=store)
-    assert raw_locations(refs) == ["s3://res_s1/raw/b.pdf"]
+    app.prepare_session_resources(
+        session_id, [upload_file("a.pdf"), upload_file("b.pdf")], store=s3_store, knowledge_store=kb_store
+    )
+    refs = app.prepare_session_resources(
+        session_id, [], [raw_ref(bucket, "a.pdf")], store=s3_store, knowledge_store=kb_store
+    )
+    assert raw_locations(refs) == [f"s3://{bucket}/raw/b.pdf"]
 
 
-@pytest.mark.parametrize("legacy", [False, True])
-def test_upload_only_encodes_new_documents_and_preserves_existing_artifacts(app, store, monkeypatch, tmp_path, legacy):
+def test_upload_only_encodes_new_documents_and_preserves_existing_artifacts(app, s3_store, kb_store, monkeypatch, tmp_path):
     from document_service.document_resources import model
 
     parsed_names, encoded = [], []
@@ -152,48 +169,53 @@ def test_upload_only_encodes_new_documents_and_preserves_existing_artifacts(app,
         lambda **kwargs: SimpleNamespace(tokenize=lambda text: [(i, i + 1) for i in range(len(text))], encode=encode),
     )
     monkeypatch.setenv("DOCUMENT_RESOURCES_ROOT", str(tmp_path / "resources"))
-    bucket = "res_s1"
-    app.prepare_session_resources("s1", [upload_file("a.pdf", b"old a"), upload_file("b.pdf", b"old b")], store=store)
-    manifest = json.loads(store.get_object(bucket, "manifest.json"))
-    if legacy:
-        manifest.pop("document_roots")
-        store.put_object(bucket, "manifest.json", json.dumps(manifest).encode())
-    before = json.loads(store.get_object(bucket, "index/index.json"))
-    vectors = np.load(io.BytesIO(store.get_object(bucket, "index/vectors.npy")))
-    with zipfile.ZipFile(io.BytesIO(store.get_object(bucket, "documents.zip"))) as z:
-        files = {name: z.read(name) for name in z.namelist()}
-    original_get = store.get_object
+    session_id = uuid.uuid4().hex[:10]
+    bucket = f"res_{session_id}"
+    app.prepare_session_resources(
+        session_id,
+        [upload_file("a.pdf", b"old a"), upload_file("b.pdf", b"old b")],
+        store=s3_store,
+        knowledge_store=kb_store,
+    )
+    before_docs = kb_store.list_documents(bucket)
+    before_search = {r["chunk_id"]: r for r in kb_store.search_vectors(bucket, [1.0, 0.0], top_k=10)["results"]}
+    original_get = s3_store.get_object
 
-    def get(bucket, key):
+    def get(bkt, key):
         assert not key.startswith("raw/"), "补传不能下载旧原文件"
-        return original_get(bucket, key)
+        return original_get(bkt, key)
 
-    monkeypatch.setattr(store, "get_object", get)
+    monkeypatch.setattr(s3_store, "get_object", get)
     parsed_names.clear()
     encoded.clear()
-    app.prepare_session_resources("s1", [upload_file("c.pdf", b"new c")], store=store)
+    app.prepare_session_resources(session_id, [upload_file("c.pdf", b"new c")], store=s3_store, knowledge_store=kb_store)
     assert parsed_names == ["c.pdf"] and encoded == ["new c"]
-    after = json.loads(store.get_object(bucket, "index/index.json"))
-    assert after["chunks"][:2] == before["chunks"]
-    np.testing.assert_array_equal(np.load(io.BytesIO(store.get_object(bucket, "index/vectors.npy")))[:2], vectors)
-    with zipfile.ZipFile(io.BytesIO(store.get_object(bucket, "documents.zip"))) as z:
-        assert all(z.read(name) == content for name, content in files.items())
+    after_docs = kb_store.list_documents(bucket)
+    assert after_docs[:2] == before_docs
+    assert [d["key"].split("/")[1][:3] for d in after_docs] == ["001", "002", "003"]
+
     parsed_names.clear()
     encoded.clear()
     app.prepare_session_resources(
-        "s1", [upload_file("a.pdf", b"updated a"), upload_file("d.pdf", b"new d")], [raw_ref(bucket, "c.pdf")], store=store
+        session_id,
+        [upload_file("a.pdf", b"updated a"), upload_file("d.pdf", b"new d")],
+        [raw_ref(bucket, "c.pdf")],
+        store=s3_store,
+        knowledge_store=kb_store,
     )
     assert parsed_names == ["a.pdf", "d.pdf"] and encoded == ["updated a", "new d"]
-    final = json.loads(store.get_object(bucket, "index/index.json"))
-    assert final["chunks"][0] == before["chunks"][1]
-    assert {chunk["text"] for chunk in final["chunks"]} == {"old b", "updated a", "new d"}
-    assert len({chunk["chunk_id"] for chunk in final["chunks"]}) == 3
-    assert sorted(store.list_objects(bucket, "raw/")) == ["raw/a.pdf", "raw/b.pdf", "raw/d.pdf"]
+    final_search = kb_store.search_vectors(bucket, [1.0, 0.0], top_k=10)["results"]
+    assert {item["text"] for item in final_search} == {"old b", "updated a", "new d"}
+    b_chunk = next(item for item in final_search if item["text"] == "old b")
+    assert b_chunk == before_search[b_chunk["chunk_id"]]
+    assert sorted(s3_store.list_objects(bucket, "raw/")) == ["raw/a.pdf", "raw/b.pdf", "raw/d.pdf"]
 
 
-def test_failed_incremental_embedding_keeps_all_objects_unchanged(app, store, parsed, monkeypatch, tmp_path):
+def test_failed_incremental_embedding_keeps_all_objects_unchanged(app, s3_store, kb_store, parsed, monkeypatch, tmp_path):
     from document_service.document_resources import model
 
+    session_id = uuid.uuid4().hex[:10]
+    bucket = f"res_{session_id}"
     monkeypatch.setenv("DOCUMENT_RESOURCES_ROOT", str(tmp_path / "resources"))
     monkeypatch.setattr(
         model,
@@ -203,22 +225,25 @@ def test_failed_incremental_embedding_keeps_all_objects_unchanged(app, store, pa
             encode=lambda texts: np.ones((len(texts), 2), dtype=np.float32),
         ),
     )
-    app.prepare_session_resources("s1", [upload_file("a.pdf")], store=store)
-    before = {key: store.get_object("res_s1", key) for key in store.list_objects("res_s1", "")}
+    app.prepare_session_resources(session_id, [upload_file("a.pdf")], store=s3_store, knowledge_store=kb_store)
+    before_manifest = kb_store.get_manifest(bucket)
 
     def fail(**kwargs):
         raise RuntimeError("embedding failed")
 
     monkeypatch.setattr(model, "get_embedder", fail)
     with pytest.raises(RuntimeError, match="embedding failed"):
-        app.prepare_session_resources("s1", [upload_file("b.pdf")], store=store)
-    assert before == {key: store.get_object("res_s1", key) for key in store.list_objects("res_s1", "")}
+        app.prepare_session_resources(session_id, [upload_file("b.pdf")], store=s3_store, knowledge_store=kb_store)
+    assert kb_store.get_manifest(bucket) == before_manifest
+    assert s3_store.list_objects(bucket, "raw/") == ["raw/a.pdf"]
 
 
 @pytest.mark.parametrize("first_empty", [False, True])
-def test_incremental_upload_handles_documents_without_chunks(app, store, monkeypatch, tmp_path, first_empty):
+def test_incremental_upload_handles_documents_without_chunks(app, s3_store, kb_store, monkeypatch, tmp_path, first_empty):
     from document_service.document_resources import model
 
+    session_id = uuid.uuid4().hex[:10]
+    bucket = f"res_{session_id}"
     monkeypatch.setenv("DOCUMENT_RESOURCES_ROOT", str(tmp_path / "resources"))
     monkeypatch.setattr(
         app.processor,
@@ -237,9 +262,11 @@ def test_incremental_upload_handles_documents_without_chunks(app, store, monkeyp
     )
     names = ["empty.pdf", "text.pdf"] if first_empty else ["text.pdf", "empty.pdf"]
     for name in names:
-        app.prepare_session_resources("s1", [upload_file(name)], store=store)
-    meta = json.loads(store.get_object("res_s1", "index/index.json"))
-    assert len(meta["chunks"]) == 1 and meta["dimension"] == 2
-    assert np.load(io.BytesIO(store.get_object("res_s1", "index/vectors.npy"))).shape == (1, 2)
-    refs = app.prepare_session_resources("s1", [], [raw_ref("res_s1", "text.pdf")], store=store)
-    assert raw_locations(refs) == ["s3://res_s1/raw/empty.pdf"]
+        app.prepare_session_resources(session_id, [upload_file(name)], store=s3_store, knowledge_store=kb_store)
+    manifest = kb_store.get_manifest(bucket)
+    assert manifest["dimension"] == 2
+    assert len(kb_store.search_vectors(bucket, [1.0, 0.0], top_k=5)["results"]) == 1
+    refs = app.prepare_session_resources(
+        session_id, [], [raw_ref(bucket, "text.pdf")], store=s3_store, knowledge_store=kb_store
+    )
+    assert raw_locations(refs) == [f"s3://{bucket}/raw/empty.pdf"]

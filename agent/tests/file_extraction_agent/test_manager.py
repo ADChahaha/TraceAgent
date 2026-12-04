@@ -55,18 +55,28 @@ async def test_route_streams_without_manager(resource_path, monkeypatch):
     assert "completion_id" not in pb.CompletionEvent.DESCRIPTOR.fields_by_name
 
 
-async def test_startup_events_only_acknowledge_without_reading_documents(resource_path, monkeypatch):
-    from service.file_extraction_agent.core.tools.workspace import DocumentFileTree
+async def test_startup_events_only_acknowledge_without_reading_documents(resource_path):
+    class _ForbiddenReadStore:
+        async def get_manifest(self, bucket):
+            raise AssertionError("stream_execution 启动阶段不应再次查清单")
 
-    def forbidden(*args, **kwargs):
-        raise AssertionError("启动通知不应遍历或读取文档")
+        async def ls(self, *args, **kwargs):
+            raise AssertionError("启动通知不应遍历或读取文档")
 
-    monkeypatch.setattr(DocumentFileTree, "entries", forbidden)
-    monkeypatch.setattr(DocumentFileTree, "read", forbidden)
+        async def grep(self, *args, **kwargs):
+            raise AssertionError("启动通知不应检索文档")
+
+        async def read(self, *args, **kwargs):
+            raise AssertionError("启动通知不应读取文档")
+
+        async def search_vectors(self, *args, **kwargs):
+            raise AssertionError("启动通知不应检索向量")
+
     stream = wire_stream(
         workspace=resource_path,
         messages=[DocumentQaMessage(role="user", content="问题")],
         qa_model=object(),
+        knowledge_store=_ForbiddenReadStore(),
     )
     try:
         assert (await anext(stream)).type == "completion.created"

@@ -1,22 +1,30 @@
-"""会话级文件上传校验、资源物化与只读归档访问辅助。
+"""会话级文件上传校验、raw 下载与基于第 1 层在线知识库的按需文档/段落读取。
 
-仅依赖 ObjectStore、DocumentGateway 与 DatabaseProtocol 抽象，不直接构造具体 S3/gRPC 客户端。
+仅依赖 ObjectStore、AsyncKnowledgeStore 与 DatabaseProtocol 抽象，不直接构造具体客户端。
 """
 
 from __future__ import annotations
 
 import asyncio
-import io
-import zipfile
 from pathlib import Path
 from typing import Any
 
+from traceagent_shared.knowledge_store import (
+    AsyncKnowledgeStore,
+    InvalidKnowledgePathError,
+    KnowledgeBaseNotFoundError,
+    KnowledgeStoreError,
+)
 from traceagent_shared.object_store import ObjectStore, parse_resource_path
 
 from backend.crud import crud
-from backend.services.document_view import full_document
-from backend.services.errors import BackendServiceError, NotFoundError, ValidationError
-from backend.services.protocols import DatabaseProtocol, DocumentGateway
+from backend.services.errors import (
+    BackendServiceError,
+    DocumentServiceError,
+    NotFoundError,
+    ValidationError,
+)
+from backend.services.protocols import DatabaseProtocol
 
 
 def validate_file_shapes(files: list[dict[str, Any]], supported_file_types: set[str] | tuple[str, ...]) -> None:
@@ -69,16 +77,29 @@ def _require_store(object_store: ObjectStore | None) -> ObjectStore:
     return object_store
 
 
+def _require_knowledge_store(knowledge_store: AsyncKnowledgeStore | None) -> AsyncKnowledgeStore:
+    if knowledge_store is None:
+        raise BackendServiceError("知识库存储未配置")
+    return knowledge_store
+
+
 async def read_session_block(
     *,
     resources: list[dict[str, Any]],
-    document_client: DocumentGateway,
+    knowledge_store: AsyncKnowledgeStore | None,
     key: str,
 ) -> dict[str, Any]:
-    """读取会话文档归档内段落原文；bucket 取自本会话的 documents 引用。"""
-    location = require_documents_location(resources)
-    bucket = location.removeprefix("s3://").partition("/")[0]
-    blocks = await document_client.read_blocks(bucket=bucket, keys=[key])
+    """按需读取会话在线知识库内的单个引用块原文。"""
+    bucket = parse_resource_path(require_documents_location(resources))[0]
+    store = _require_knowledge_store(knowledge_store)
+    try:
+        blocks = await store.read_blocks(bucket, [key])
+    except InvalidKnowledgePathError as exc:
+        raise ValidationError("无效的文档路径") from exc
+    except KnowledgeBaseNotFoundError as exc:
+        raise NotFoundError("段落不存在") from exc
+    except KnowledgeStoreError as exc:
+        raise DocumentServiceError(f"knowledge store failed: {exc}") from exc
     if not blocks or not blocks[0]["found"]:
         raise NotFoundError("段落不存在")
     return blocks[0]
@@ -87,12 +108,20 @@ async def read_session_block(
 async def read_session_document(
     *,
     resources: list[dict[str, Any]],
-    document_client: DocumentGateway,
+    knowledge_store: AsyncKnowledgeStore | None,
     key: str,
 ) -> dict[str, Any]:
-    """读取会话归档内单个 md 文件全文。"""
+    """按需读取会话在线知识库内单个 .md 块全文。"""
     bucket = parse_resource_path(require_documents_location(resources))[0]
-    blocks = await document_client.read_blocks(bucket=bucket, keys=[key])
+    store = _require_knowledge_store(knowledge_store)
+    try:
+        blocks = await store.read_blocks(bucket, [key])
+    except InvalidKnowledgePathError as exc:
+        raise ValidationError("无效的文档路径") from exc
+    except KnowledgeBaseNotFoundError as exc:
+        raise NotFoundError("文档不存在") from exc
+    except KnowledgeStoreError as exc:
+        raise DocumentServiceError(f"knowledge store failed: {exc}") from exc
     if not blocks or not blocks[0]["found"]:
         raise NotFoundError("文档不存在")
     return {"key": key, "text": blocks[0]["text"]}
@@ -122,28 +151,33 @@ async def download_session_file(
 async def list_session_documents(
     *,
     resources: list[dict[str, Any]],
-    object_store: ObjectStore | None,
+    knowledge_store: AsyncKnowledgeStore | None,
 ) -> list[dict[str, Any]]:
-    """列出会话归档内的处理后 md 文件（key 与大小）。"""
-    bucket, archive_key = parse_resource_path(require_documents_location(resources))
-    store = _require_store(object_store)
-    archive = await asyncio.to_thread(lambda: store.get_object(bucket, archive_key))
-    if archive is None:
-        raise NotFoundError("会话没有文档归档")
-    with zipfile.ZipFile(io.BytesIO(archive)) as members:
-        return [{"key": info.filename, "size": info.file_size} for info in members.infolist() if not info.is_dir()]
+    """列出会话在线知识库内的处理后 .md 块列表（key 与大小）。"""
+    bucket = parse_resource_path(require_documents_location(resources))[0]
+    store = _require_knowledge_store(knowledge_store)
+    try:
+        return await store.list_documents(bucket)
+    except KnowledgeBaseNotFoundError as exc:
+        raise NotFoundError("会话没有文档归档") from exc
+    except KnowledgeStoreError as exc:
+        raise DocumentServiceError(f"knowledge store failed: {exc}") from exc
 
 
 async def read_session_full_document(
     *,
     resources: list[dict[str, Any]],
-    object_store: ObjectStore | None,
+    knowledge_store: AsyncKnowledgeStore | None,
     key: str,
 ) -> dict[str, Any]:
-    """按当前会话的归档引用读取整份文档，保留各块 key 供前端定位。"""
-    bucket, archive_key = parse_resource_path(require_documents_location(resources))
-    store = _require_store(object_store)
-    archive = await asyncio.to_thread(lambda: store.get_object(bucket, archive_key))
-    if archive is None:
-        raise NotFoundError("会话没有文档归档")
-    return await asyncio.to_thread(full_document, archive, key)
+    """从会话在线知识库按自然序读取整份文档连续块视图。"""
+    bucket = parse_resource_path(require_documents_location(resources))[0]
+    store = _require_knowledge_store(knowledge_store)
+    try:
+        return await store.read_full_document(bucket, key)
+    except InvalidKnowledgePathError as exc:
+        raise ValidationError("无效的文档路径") from exc
+    except KnowledgeBaseNotFoundError as exc:
+        raise NotFoundError("文档不存在") from exc
+    except KnowledgeStoreError as exc:
+        raise DocumentServiceError(f"knowledge store failed: {exc}") from exc

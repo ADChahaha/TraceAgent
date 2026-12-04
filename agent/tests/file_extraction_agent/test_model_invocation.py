@@ -5,53 +5,21 @@ from __future__ import annotations
 import json
 from types import SimpleNamespace
 
-from document_service.document_resources.documents import materialize_tree
-from document_service.document_resources.schemas import InputDocument
 from langchain_core.messages import AIMessage, AIMessageChunk
 from service.file_extraction_agent.core import executor, model_invocation
 from service.file_extraction_agent.core.contracts import BoundModel, ModelCallFailure
 from service.file_extraction_agent.core.graph import build_qa_graph
 from service.file_extraction_agent.core.messages import build_qa_messages
 from service.file_extraction_agent.core.model_invocation import _invoke_model_message
-from service.file_extraction_agent.core.tools.workspace import DocumentFileTree
 from service.file_extraction_agent.schemas import DocumentQaMessage, RunOptions
 
 
-def _state(tmp_path):
+def _state():
     return SimpleNamespace(
-        document=DocumentFileTree.from_local_dir(
-            materialize_tree(
-                [
-                    InputDocument(
-                        filename="company.html",
-                        html='<h1 id="title">公司资料</h1><h2 id="summary">概况</h2><p id="p1">公司成立于2020年。</p>',
-                    )
-                ],
-                tmp_path,
-            )
-        ),
+        read_path="documents/001-company/001-summary/001-p1.md",
         messages=[DocumentQaMessage(role="user", content="公司什么时候成立？")],
         run_options=RunOptions(),
     )
-
-
-def _company_paragraph_path(state):
-    def first_md(dir_path):
-        for entry in state.document.entries(dir_path):
-            if entry.kind == "dir":
-                found = first_md(entry.path)
-                if found:
-                    return found
-            elif entry.kind == "md":
-                return entry.path
-        return None
-
-    for top in state.document.entries():
-        if top.kind == "dir":
-            found = first_md(top.path)
-            if found:
-                return found
-    raise AssertionError("missing company paragraph")
 
 
 def _async_tools(*names):
@@ -65,9 +33,9 @@ def _async_tools(*names):
     return [_Tool(name) for name in names]
 
 
-async def test_qa_graph_preserves_parallel_tool_calls(tmp_path):
-    state = _state(tmp_path)
-    read_path = _company_paragraph_path(state)
+async def test_qa_graph_preserves_parallel_tool_calls():
+    state = _state()
+    read_path = state.read_path
 
     class MultiToolModel:
         def __init__(self):

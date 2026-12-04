@@ -7,7 +7,7 @@ from backend.services.errors import DocumentServiceError
 
 
 class DocumentResourceClient:
-    """调用文档资源服务准备或重建一个 session 的资源包。"""
+    """调用文档资源服务准备或增量更新一个 session 的在线知识库。"""
 
     def __init__(self, *, target, timeout_seconds=1200.0, max_message_bytes=64 * 1024 * 1024):
         self.timeout_seconds = timeout_seconds
@@ -32,17 +32,6 @@ class DocumentResourceClient:
                 f"document service gRPC: {exc.code().name}: {exc.details()}"
             ) from exc
         return [{"type": ref.type, "location": ref.location} for ref in response.resource_path]
-
-    async def read_blocks(self, *, bucket, keys):
-        """按会话桶读取归档内段落文本；缺失 key 以 found=false 表示。"""
-        request = pb.ReadBlocksRequest(bucket=bucket, keys=keys)
-        try:
-            response = await self.stub.ReadBlocks(request, timeout=self.timeout_seconds)
-        except grpc.RpcError as exc:
-            raise DocumentServiceError(
-                f"document service gRPC: {exc.code().name}: {exc.details()}"
-            ) from exc
-        return [{"key": block.key, "text": block.text, "found": block.found} for block in response.blocks]
 
     async def close(self):
         await self.channel.close()

@@ -4,6 +4,7 @@ from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
 
+from traceagent_shared.knowledge_store import build_async_knowledge_store
 from traceagent_shared.object_store import build_s3_object_store
 
 from backend.core.config import BackendSettings
@@ -20,6 +21,7 @@ def create_app(
     agent_client=None,
     document_client=None,
     object_store=None,
+    knowledge_store=None,
 ) -> FastAPI:
     settings = settings or BackendSettings.from_env()
 
@@ -39,16 +41,19 @@ def create_app(
             max_message_bytes=settings.document_grpc_max_message_bytes,
         )
         resolved_object_store = object_store if object_store is not None else build_s3_object_store()
+        resolved_knowledge_store = knowledge_store if knowledge_store is not None else build_async_knowledge_store()
         registry = SessionRegistry(
             database=database,
             settings=settings,
             agent_client=resolved_agent_client,
             document_client=resolved_document_client,
             object_store=resolved_object_store,
+            knowledge_store=resolved_knowledge_store,
         )
         app.state.database = database
         app.state.agent_client = resolved_agent_client
         app.state.document_client = resolved_document_client
+        app.state.knowledge_store = resolved_knowledge_store
         app.state.session_registry = registry
         try:
             await registry.start()
@@ -59,6 +64,8 @@ def create_app(
                 await resolved_agent_client.close()
             if owns_document_client:
                 await resolved_document_client.close()
+            if knowledge_store is None and hasattr(resolved_knowledge_store, "aclose"):
+                await resolved_knowledge_store.aclose()
             database.close()
 
     app = FastAPI(

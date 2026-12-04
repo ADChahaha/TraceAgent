@@ -79,16 +79,29 @@ async def encode_completion_stream(events):
             yield encoded
 
 
-async def create_chat_completion(request, context) -> AsyncIterator[pb.CompletionEvent]:
+async def create_chat_completion(
+    request,
+    context,
+    *,
+    knowledge_store=None,
+) -> AsyncIterator[pb.CompletionEvent]:
     try:
         messages = _messages(request)
         refs = [ResourceRef(type=ref.type, location=ref.location) for ref in request.resource_path]
         model_config = _model_config(request)
         run_options = _options(request.run_options, RunOptions) if request.HasField("run_options") else None
-        async with aclosing(encode_completion_stream(application.stream_completion(
-            completion_id=request.completion_id, resource_refs=refs, messages=messages,
-            model_config=model_config, run_options=run_options,
-        ))) as events:
+        async with aclosing(
+            encode_completion_stream(
+                application.stream_completion(
+                    completion_id=request.completion_id,
+                    resource_refs=refs,
+                    messages=messages,
+                    knowledge_store=knowledge_store,
+                    model_config=model_config,
+                    run_options=run_options,
+                )
+            )
+        ) as events:
             if context.done():
                 return
             async for event in events:

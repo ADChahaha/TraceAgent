@@ -1,4 +1,4 @@
-"""worker_client 子进程路径：取消/超时 kill、失败映射、真实 worker 端到端。"""
+"""worker_client 轻量查询编码子进程：取消/超时 kill、失败映射、真实模型编码。"""
 
 from __future__ import annotations
 
@@ -10,23 +10,6 @@ import numpy as np
 import pytest
 
 from service.file_extraction_agent.core.tools import worker_client
-from service.file_extraction_agent.core.tools.embedding import Chunk, EmbeddingIndex, index_to_payload
-
-
-def _index(dimension: int = 2, model_id: str = "m") -> EmbeddingIndex:
-    chunks = [
-        Chunk(
-            document="d",
-            chunk_id=f"c{index}",
-            text=f"t{index}",
-            token_range=(0, 1),
-            char_range=(0, 1),
-            covered_files=[f"documents/a/{index}.md"],
-        )
-        for index in range(3)
-    ]
-    vectors = np.eye(dimension, dtype=np.float32)[: len(chunks)]
-    return EmbeddingIndex(model_id=model_id, chunks=chunks, vectors=vectors, dimension=dimension)
 
 
 def _write_slow_worker(tmp_path: Path) -> tuple[Path, Path]:
@@ -50,14 +33,12 @@ async def _wait_for_file(path: Path) -> int:
     raise AssertionError(f"{path} was not created")
 
 
-async def test_run_operation_cancellation_kills_worker(tmp_path, monkeypatch):
+async def test_encode_query_cancellation_kills_worker(tmp_path, monkeypatch):
     script, pid_file = _write_slow_worker(tmp_path)
     monkeypatch.setenv("WORKER_PID_FILE", str(pid_file))
     monkeypatch.setattr(worker_client, "_worker_command", lambda: [sys.executable, str(script)])
 
-    task = asyncio.create_task(
-        worker_client.run_operation(operation="read", args={"path": "a.md"}, workspace={"bucket": "b"})
-    )
+    task = asyncio.create_task(worker_client.encode_query(model_id="m", query="付款期限"))
     pid = await _wait_for_file(pid_file)
 
     task.cancel()
@@ -73,16 +54,47 @@ async def test_run_operation_cancellation_kills_worker(tmp_path, monkeypatch):
     assert not psutil.pid_exists(pid), "worker process was not killed"
 
 
-async def test_prepare_workspace_cancellation_kills_worker(tmp_path, monkeypatch):
+async def test_run_operation_failure_returns_error(tmp_path, monkeypatch):
+    script = tmp_path / "fail_worker.py"
+    script.write_text(
+        "import sys\nsys.stdin.buffer.read()\nsys.stderr.write('boom')\nsys.exit(3)\n",
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(worker_client, "_worker_command", lambda: [sys.executable, str(script)])
+
+    result = await worker_client.encode_query(model_id="m", query="付款期限")
+
+    assert result["ok"] is False
+    assert "boom" in result["errors"][0]["message"]
+
+
+async def test_search_embedding_tool_cancellation_kills_worker_and_skips_http(tmp_path, monkeypatch):
+    """search_embedding 执行编码期间取消，必须立即强杀子进程且不发起向量检索 HTTP。"""
+    from service.file_extraction_agent.core.contracts import KnowledgeContext
+    from service.file_extraction_agent.core.tools import build_tools
+
     script, pid_file = _write_slow_worker(tmp_path)
     monkeypatch.setenv("WORKER_PID_FILE", str(pid_file))
     monkeypatch.setattr(worker_client, "_worker_command", lambda: [sys.executable, str(script)])
 
-    task = asyncio.create_task(
-        worker_client.prepare_workspace([{"type": "documents", "location": "s3://b/documents"}])
-    )
-    pid = await _wait_for_file(pid_file)
+    http_called = []
 
+    class _RecordingStore:
+        async def get_manifest(self, bucket): return {}
+        async def ls(self, *args, **kwargs): return {}
+        async def grep(self, *args, **kwargs): return {}
+        async def read(self, *args, **kwargs): return {}
+        async def search_vectors(self, *args, **kwargs):
+            http_called.append(True)
+            return {"results": []}
+
+    search = next(
+        t
+        for t in build_tools(KnowledgeContext(bucket="res_x", model_id="m", dimension=2), _RecordingStore())
+        if t.name == "search_embedding"
+    )
+    task = asyncio.create_task(search.ainvoke({"query": "付款期限", "top_k": 3}))
+    pid = await _wait_for_file(pid_file)
     task.cancel()
     with pytest.raises(asyncio.CancelledError):
         await task
@@ -93,45 +105,13 @@ async def test_prepare_workspace_cancellation_kills_worker(tmp_path, monkeypatch
         if not psutil.pid_exists(pid):
             break
         await asyncio.sleep(0.02)
-    assert not psutil.pid_exists(pid), "prepare worker was not killed"
+    assert not psutil.pid_exists(pid)
+    assert http_called == []
 
 
-async def test_run_operation_failure_returns_error(tmp_path, monkeypatch):
-    script = tmp_path / "fail_worker.py"
-    script.write_text(
-        "import sys\nsys.stdin.buffer.read()\nsys.stderr.write('boom')\nsys.exit(3)\n",
-        encoding="utf-8",
-    )
-    monkeypatch.setattr(worker_client, "_worker_command", lambda: [sys.executable, str(script)])
-
-    result = await worker_client.run_operation(operation="read", args={}, workspace={"bucket": "b"})
-
-    assert result["ok"] is False
-    assert "boom" in result["errors"][0]["message"]
-
-
-async def test_prepare_workspace_maps_invalid_resource_to_value_error(tmp_path, monkeypatch):
-    script = tmp_path / "invalid_worker.py"
-    script.write_text(
-        "import json, sys\nsys.stdin.buffer.read()\n"
-        "sys.stdout.write(json.dumps({'ok': False, 'kind': 'invalid', 'message': 'bad refs'}))\n",
-        encoding="utf-8",
-    )
-    monkeypatch.setattr(worker_client, "_worker_command", lambda: [sys.executable, str(script)])
-
-    with pytest.raises(ValueError, match="bad refs"):
-        await worker_client.prepare_workspace([{"type": "documents", "location": "s3://b/documents"}])
-
-
-async def test_prepare_workspace_empty_refs_rejects_without_worker():
-    with pytest.raises(ValueError, match="resource_path"):
-        await worker_client.prepare_workspace([])
-
-
-async def test_real_worker_search_returns_results(monkeypatch):
+async def test_real_worker_encode_query_returns_normalized_vector(monkeypatch):
     pytest.importorskip("openvino")
     from huggingface_hub import snapshot_download
-
     from document_service.document_resources.model import DEFAULT_EMBEDDING_MODEL
 
     try:
@@ -140,13 +120,9 @@ async def test_real_worker_search_returns_results(monkeypatch):
         pytest.skip("embedding model is not cached locally")
 
     monkeypatch.setenv("HF_HUB_OFFLINE", "1")
-    workspace = {"index": index_to_payload(_index(dimension=384, model_id=DEFAULT_EMBEDDING_MODEL))}
-    result = await worker_client.run_operation(
-        operation="search_embedding",
-        args={"query": "付款期限", "top_k": 2},
-        workspace=workspace,
-    )
+    result = await worker_client.encode_query(model_id=DEFAULT_EMBEDDING_MODEL, query="付款期限")
 
     assert result["ok"] is True
-    assert len(result["results"]) == 2
-    assert all(item["chunk_id"] for item in result["results"])
+    vec = np.asarray(result["vector"], dtype=np.float32)
+    assert vec.shape == (384,)
+    assert abs(float(np.linalg.norm(vec)) - 1.0) < 1e-4

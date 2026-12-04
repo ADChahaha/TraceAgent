@@ -1,44 +1,23 @@
-"""工具公共处理：execute() → 原样返回结果；普通异常 → ok:false 结果。
-
-不读写事件或 action；gRPC 路由根据 ToolMessage 生成 protobuf 事件。
-"""
+"""工具公共处理与错误映射（不引入具体存储实现，遵守 DIP）。"""
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Callable
+from collections.abc import Awaitable, Callable
 
-from service.file_extraction_agent.core.contracts import JsonObject, JsonValue
-
-if TYPE_CHECKING:
-    from service.file_extraction_agent.core.tools.workspace import FileEntry
+from service.file_extraction_agent.core.contracts import JsonObject
 
 
-def order_key(name: str) -> int:
-    """提取文件名数字前缀，用于工具浏览时保留文档顺序。"""
-    digits = ""
-    for char in name:
-        if char.isdigit():
-            digits += char
-        else:
-            break
-    return int(digits) if digits else 0
-
-
-def run_tool(
-    execute: Callable[[], JsonObject],
-) -> JsonObject:
-    """执行操作并返回结果；普通异常转换成失败对象。"""
+async def run_async_tool(execute: Callable[[], Awaitable[JsonObject]]) -> JsonObject:
+    """执行异步知识库查询；将普通异常转为结构化失败对象，取消异常原样传播。"""
     try:
-        return execute()
+        return await execute()
+    except ValueError as exc:
+        return {"ok": False, "errors": [{"code": "BAD_PATH", "message": str(exc)}]}
     except Exception as exc:
+        code = getattr(exc, "code", None)
+        if code in {"KBNotFound", "BlockNotFound", "DocumentNotFound"}:
+            return {"ok": False, "errors": [{"code": "BAD_PATH", "message": str(exc)}]}
         return {"ok": False, "errors": [{"message": str(exc)}]}
 
 
-def expose_entries(entries: list[FileEntry]) -> list[JsonValue]:
-    return [
-        {"name": entry.name, "path": entry.path, "kind": entry.kind, "order": entry.order}
-        for entry in entries
-    ]
-
-
-__all__ = ["run_tool", "expose_entries", "order_key"]
+__all__ = ["run_async_tool"]

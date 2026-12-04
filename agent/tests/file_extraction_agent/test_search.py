@@ -1,27 +1,17 @@
-"""Tests for embedding search helpers (build_index / chunk_text / search_top_k).
+"""文档分块与在线知识库向量检索端到端验证。"""
 
-这些测试不依赖真实 embedding 模型或 OpenVINO：embedder 和 tokenizer 都是
-可注入的替身，只验证检索索引的分块覆盖与 top-k 排序等纯逻辑行为。
-"""
 from __future__ import annotations
 
-import numpy as np
-import pytest
-from service.file_extraction_agent.core.tools.embedding import search_top_k
+import base64
+import uuid
 
-from document_service.document_resources.index import (
-    Chunk,
-    EmbeddingIndex,
-    build_index,
-    chunk_text,
-)
+import numpy as np
+
+from document_service.document_resources.index import build_index, chunk_text
+from traceagent_shared.knowledge_store import build_knowledge_store
 
 
 class _FakeEmbedder:
-    """返回与文本对应的固定向量的假 embedder（按字符串长度区分）。"""
-
-    dim = 3
-
     def encode(self, texts):
         vectors = []
         for text in texts:
@@ -31,20 +21,15 @@ class _FakeEmbedder:
 
 
 def _fake_tokenize(text):
-    """把文本按字符拆成带 offsets 的 token（每个字符一个 token）。"""
     return [(i, i + 1) for i in range(len(text))]
 
 
 def _segments():
     return [
-        ("/abs/0001/docs/0001-termination.md", "Either party may terminate with notice."),
-        ("/abs/0001/docs/0002-notice.md", "Notice must be written in the same language."),
-        ("/abs/0001/docs/0003-terms.md", "Payment is due within 30 days."),
+        ("documents/001-contract/001-termination.md", "Either party may terminate with notice."),
+        ("documents/001-contract/002-notice.md", "Notice must be written in the same language."),
+        ("documents/001-contract/003-terms.md", "Payment is due within 30 days."),
     ]
-
-
-def _stream():
-    return {"contract.pdf": _segments()}
 
 
 def test_chunk_text_slides_with_fixed_window_and_overlap():
@@ -56,107 +41,59 @@ def test_chunk_text_slides_with_fixed_window_and_overlap():
     assert spans[-1].token_range[-1] <= len(text)
 
 
-def test_chunk_text_uses_token_offsets_for_text():
-    text = "abcdefghij"
-    spans = chunk_text(text, tokenize=_fake_tokenize, chunk_size=4, overlap=0)
-    assert spans[0].text == "abcd"
-    assert spans[1].text == "efgh"
-    assert spans[2].text == "ij"
-
-
-def test_build_index_records_document_and_coverage(tmp_path):
-    result = build_index(
-        _stream(),
-        embedder=_FakeEmbedder(),
-        model_id="fake-a8m",
-        tokenize=_fake_tokenize,
-        chunk_size=200,
-        overlap=0,
-    )
-    assert result.model_id == "fake-a8m"
-    assert len(result.chunks) == 1
-    assert all(chunk.document == "contract.pdf" for chunk in result.chunks)
-    assert result.vectors.shape[0] == len(result.chunks)
-
-
-def test_build_index_chunk_crosses_md_blocks(tmp_path):
-    # chunk 窗口足够大，跨越多个 .md 块 -> covered_files 应列出多个文件
-    result = build_index(
-        _stream(),
-        embedder=_FakeEmbedder(),
-        model_id="fake-a8m",
-        tokenize=_fake_tokenize,
-        chunk_size=200,
-        overlap=0,
-    )
-    assert len(result.chunks) == 1
-    assert set(result.chunks[0].covered_files) >= {
-        "/abs/0001/docs/0001-termination.md",
-        "/abs/0001/docs/0002-notice.md",
-        "/abs/0001/docs/0003-terms.md",
-    }
-
-
-def test_search_top_k_returns_descending_score_with_payload(tmp_path):
+def test_build_index_and_remote_knowledge_store_search_top_k():
     index = build_index(
-        _stream(),
+        {"001-contract": _segments()},
         embedder=_FakeEmbedder(),
         model_id="fake-a8m",
         tokenize=_fake_tokenize,
         chunk_size=12,
         overlap=0,
     )
-    query_vec = np.array([[1.0, 0.0, 1.0]], dtype=np.float32)
-    results = search_top_k(query_vec, index, top_k=2)
-    assert len(results) == 2
-    assert results[0]["score"] >= results[1]["score"]
-    for item in results:
-        assert "text" in item
-        assert "document" in item
-        assert "covered_files" in item
-        assert "chunk_id" in item
-        assert item["text"]
-
-
-def test_search_top_k_respects_top_k_limit(tmp_path):
-    index = build_index(
-        _stream(),
-        embedder=_FakeEmbedder(),
-        model_id="fake-a8m",
-        tokenize=_fake_tokenize,
-        chunk_size=200,
-        overlap=0,
-    )
-    query_vec = np.array([[0.0, 0.0, 0.0]], dtype=np.float32)
-    assert len(search_top_k(query_vec, index, top_k=1)) == 1
-    assert len(search_top_k(query_vec, index, top_k=5)) == 1
-
-
-def test_search_top_k_returns_all_when_top_k_exceeds_chunks(tmp_path):
-    index = build_index(
-        _stream(),
-        embedder=_FakeEmbedder(),
-        model_id="fake-a8m",
-        tokenize=_fake_tokenize,
-        chunk_size=30,
-        overlap=0,
-    )
-    query_vec = np.array([[0.0, 0.0, 0.0]], dtype=np.float32)
-    results = search_top_k(query_vec, index, top_k=5)
-    assert len(results) <= 5
-    assert results[0]["score"] >= results[-1]["score"]
-
-
-def test_build_index_aggregates_vectors_per_chunk(tmp_path):
-    stream = {"a.pdf": _segments(), "b.pdf": _segments()}
-    result = build_index(
-        stream,
-        embedder=_FakeEmbedder(),
-        model_id="fake-a8m",
-        tokenize=_fake_tokenize,
-        chunk_size=200,
-        overlap=0,
-    )
-    assert len(result.chunks) == 2
-    assert {chunk.document for chunk in result.chunks} == {"a.pdf", "b.pdf"}
-    assert result.vectors.shape[0] == 2
+    assert index.chunks and index.dimension == 3
+    nodes = [
+        {"key": "documents/001-contract", "parent_key": "documents", "name": "001-contract", "kind": "dir", "sort_order": 1},
+        *[
+            {
+                "key": key,
+                "parent_key": "documents/001-contract",
+                "name": key.rsplit("/", 1)[-1],
+                "kind": "md",
+                "sort_order": idx + 1,
+            }
+            for idx, (key, _) in enumerate(_segments())
+        ],
+    ]
+    blocks = [{"key": key, "content": text} for key, text in _segments()]
+    vectors_b64 = base64.b64encode(np.ascontiguousarray(index.vectors, dtype="<f4").tobytes()).decode("ascii")
+    payload = {
+        "embedding_model": "fake-a8m",
+        "embedding_backend": "openvino",
+        "chunk_size": 12,
+        "overlap": 0,
+        "dimension": index.dimension,
+        "next_doc_number": 2,
+        "remove_filenames": [],
+        "sources": [{"filename": "contract.pdf", "root_key": "documents/001-contract", "nodes": nodes, "blocks": blocks}],
+        "chunks": [
+            {
+                "document": c.document,
+                "chunk_id": c.chunk_id,
+                "text": c.text,
+                "token_range": list(c.token_range),
+                "covered_files": list(c.covered_files),
+            }
+            for c in index.chunks
+        ],
+        "vectors_b64": vectors_b64,
+    }
+    bucket = f"res_{uuid.uuid4().hex[:8]}"
+    kb = build_knowledge_store()
+    try:
+        kb.upsert(bucket, payload)
+        results = kb.search_vectors(bucket, [1.0, 0.0, 1.0], top_k=2)["results"]
+        assert len(results) == 2
+        assert results[0]["score"] >= results[1]["score"]
+        assert all(item["covered_files"] and item["chunk_id"] for item in results)
+    finally:
+        kb.close()

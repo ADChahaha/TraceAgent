@@ -51,6 +51,18 @@ def s3_store():
     return build_s3_object_store()
 
 
+@pytest.fixture
+def kb_store():
+    """返回指向测试 storage 服务的 HttpKnowledgeStore。"""
+    from traceagent_shared.knowledge_store import build_knowledge_store
+
+    store = build_knowledge_store()
+    try:
+        yield store
+    finally:
+        store.close()
+
+
 def resource_bucket(resource_refs) -> str:
     """从资源定位数组中取 documents 的 bucket。"""
     from traceagent_shared.object_store import parse_resource_path

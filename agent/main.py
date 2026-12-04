@@ -15,11 +15,17 @@ from traceagent_shared.config import (
     load_config,
 )
 
+from traceagent_shared.knowledge_store import build_async_knowledge_store
+
 from agent_proto import agent_pb2_grpc
 from routes import AgentService
 
 
-async def create_server(*, max_message_bytes: int = 64 * 1024 * 1024) -> grpc.aio.Server:
+async def create_server(
+    *,
+    max_message_bytes: int = 64 * 1024 * 1024,
+    knowledge_store=None,
+) -> grpc.aio.Server:
     """在当前事件循环创建异步服务，配置消息上限并注册业务与健康服务。"""
     if max_message_bytes <= 0:
         raise ValueError("max_message_bytes must be positive")
@@ -27,7 +33,11 @@ async def create_server(*, max_message_bytes: int = 64 * 1024 * 1024) -> grpc.ai
         ("grpc.max_receive_message_length", max_message_bytes),
         ("grpc.max_send_message_length", max_message_bytes),
     ])
-    agent_pb2_grpc.add_AgentServiceServicer_to_server(AgentService(), server)
+    resolved_store = knowledge_store if knowledge_store is not None else build_async_knowledge_store()
+    agent_pb2_grpc.add_AgentServiceServicer_to_server(
+        AgentService(knowledge_store=resolved_store),
+        server,
+    )
     probe = health.aio.HealthServicer()
     await probe.set("", health_pb2.HealthCheckResponse.SERVING)
     await probe.set("traceagent.v1.AgentService", health_pb2.HealthCheckResponse.SERVING)
@@ -84,7 +94,8 @@ async def run(args) -> int:
 
     loop = asyncio.get_running_loop()
     loop.set_default_executor(ThreadPoolExecutor(max_workers=args.workers, thread_name_prefix="agent-blocking"))
-    server = await create_server(max_message_bytes=args.max_message_bytes)
+    knowledge_store = build_async_knowledge_store()
+    server = await create_server(max_message_bytes=args.max_message_bytes, knowledge_store=knowledge_store)
     host = f"[{args.host}]" if ":" in args.host and not args.host.startswith("[") else args.host
     port = server.add_insecure_port(f"{host}:{args.port}")
     if not port:
@@ -98,6 +109,7 @@ async def run(args) -> int:
         await stopped.wait()
     finally:
         await server.stop(5)
+        await knowledge_store.aclose()
     return 0
 
 

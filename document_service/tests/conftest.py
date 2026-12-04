@@ -50,6 +50,17 @@ def s3_store():
     return build_s3_object_store()
 
 
+@pytest.fixture
+def kb_store():
+    from traceagent_shared.knowledge_store import build_knowledge_store
+
+    store = build_knowledge_store()
+    try:
+        yield store
+    finally:
+        store.close()
+
+
 def resource_bucket(resource_refs) -> str:
     from traceagent_shared.object_store import parse_resource_path
 

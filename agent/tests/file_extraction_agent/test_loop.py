@@ -6,47 +6,37 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock
 
 import pytest
-from document_service.document_resources.documents import materialize_tree
-from document_service.document_resources.schemas import InputDocument
 from langchain_core.messages import AIMessage, ToolMessage
 from service.file_extraction_agent.core import executor
 from service.file_extraction_agent.core import loop as qa_module
+from service.file_extraction_agent.core.contracts import KnowledgeContext
 from service.file_extraction_agent.core.messages import build_qa_messages
 from service.file_extraction_agent.core.model import ConfiguredChatModel
-from service.file_extraction_agent.core.tools.workspace import DocumentFileTree
 from service.file_extraction_agent.schemas import DocumentQaMessage, RunOptions
 
 
-def _prepare_test_state(*, documents, messages, workspace_root):
-    """工具和 prompt 测试只准备文件树，不引入 completion 管理字段。"""
+def _prepare_test_state(*, messages):
+    """核心图和 prompt 测试只准备消息与知识库上下文。"""
     return SimpleNamespace(
-        document=DocumentFileTree.from_local_dir(materialize_tree(documents, workspace_root)),
+        context=KnowledgeContext(bucket="res_test", model_id="m", dimension=2),
         messages=messages,
         run_options=RunOptions(),
     )
 
 
 def _state(tmp_path):
-    return _prepare_test_state(
-        documents=[
-            InputDocument(
-                filename="company.html",
-                html='\n                <h1 id="title">公司资料</h1>\n                <h2 id="summary">概况</h2>\n                <p id="p1">公司成立于2020年。</p>\n                ',
-            )
-        ],
-        messages=[DocumentQaMessage(role="user", content="公司什么时候成立？")],
-        workspace_root=tmp_path,
-    )
+    del tmp_path
+    return _prepare_test_state(messages=[DocumentQaMessage(role="user", content="公司什么时候成立？")])
 
 
-async def test_qa_stream_yields_only_original_messages(tmp_path, monkeypatch, resource_path):
+async def test_qa_stream_yields_only_original_messages(tmp_path, monkeypatch):
     class _FakeLs:
         name = "ls"
 
         async def ainvoke(self, args):
             return {"ok": True, "entries": [], "text": ""}
 
-    monkeypatch.setattr(qa_module, "build_tools", lambda workspace: [_FakeLs()])
+    monkeypatch.setattr(qa_module, "build_tools", lambda context, knowledge_store: [_FakeLs()])
     provider = Mock(spec=["bind_tools", "ainvoke"])
     provider.bind_tools.return_value = provider
     provider.ainvoke = AsyncMock()
@@ -57,7 +47,10 @@ async def test_qa_stream_yields_only_original_messages(tmp_path, monkeypatch, re
     messages = [
         item
         async for item in qa_module.run_qa_stream(
-            workspace=resource_path, messages=_state(tmp_path).messages, qa_model=model
+            context=_state(tmp_path).context,
+            knowledge_store=object(),
+            messages=_state(tmp_path).messages,
+            qa_model=model,
         )
     ]
     messages = [m for m in messages if isinstance(m, (AIMessage, ToolMessage))]
@@ -84,14 +77,17 @@ def test_tool_context_has_no_event_or_runtime_buffers(tmp_path):
         assert not hasattr(state, field), field
 
 
-async def test_qa_requires_tool_binding_before_invoking_model(tmp_path, resource_path):
+async def test_qa_requires_tool_binding_before_invoking_model(tmp_path):
     calls = []
     model = SimpleNamespace(invoke=lambda messages: calls.append(messages) or {"content": "旧协议答案"})
     with pytest.raises((TypeError, AttributeError), match="bind_tools"):
         [
             item
             async for item in qa_module.run_qa_stream(
-                workspace=resource_path, messages=_state(tmp_path).messages, qa_model=model
+                context=_state(tmp_path).context,
+                knowledge_store=object(),
+                messages=_state(tmp_path).messages,
+                qa_model=model,
             )
         ]
     assert calls == []
@@ -178,13 +174,8 @@ def test_qa_prompt_allows_direct_answers_without_forced_document_search(tmp_path
 
 
 def test_qa_messages_preserve_openai_tool_history(tmp_path):
+    del tmp_path
     state = _prepare_test_state(
-        documents=[
-            InputDocument(
-                filename="company.html",
-                html='<h1 id="title">公司资料</h1><p id="p1">公司成立于2020年。</p>',
-            )
-        ],
         messages=[
             DocumentQaMessage(role="user", content="查成立时间"),
             DocumentQaMessage(
@@ -196,7 +187,7 @@ def test_qa_messages_preserve_openai_tool_history(tmp_path):
                         "type": "function",
                         "function": {
                             "name": "read",
-                            "arguments": '{"path":"/abs/0001-contract/0001-section/0001-block.md"}',
+                            "arguments": '{"path":"documents/0001-contract/0001-section/0001-block.md"}',
                         },
                     }
                 ],
@@ -209,7 +200,6 @@ def test_qa_messages_preserve_openai_tool_history(tmp_path):
             ),
             DocumentQaMessage(role="user", content="所以是哪一年？"),
         ],
-        workspace_root=tmp_path,
     )
     messages = build_qa_messages(state.messages)
     assert messages[1].type == "human"

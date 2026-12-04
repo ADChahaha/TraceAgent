@@ -82,19 +82,22 @@ def test_package_layer_and_backend_dip_rules_catch_absolute_and_relative_imports
 def test_agent_and_document_service_dip_and_internal_layer_rules(tmp_path: Path):
     mod = load_linter()
     write(tmp_path, "agent/service/file_extraction_agent/core/graph.py", "from .model import build_qa_model\n")
-    write(tmp_path, "document_service/document_resources/reader.py", "from document_service.document_resources import application\nfrom traceagent_shared.object_store import build_s3_object_store\n")
+    write(tmp_path, "agent/routes/file_extraction_agent.py", "from traceagent_shared.knowledge_store import build_async_knowledge_store\n")
+    write(tmp_path, "agent/main.py", "from traceagent_shared.knowledge_store import build_async_knowledge_store\n")
+    write(tmp_path, "document_service/document_resources/resources.py", "from document_service.document_resources import application\nfrom traceagent_shared.object_store import build_s3_object_store\nfrom traceagent_shared.knowledge_store import build_knowledge_store\n")
     write(tmp_path, "document_service/document_resources/documents.py", "from .. import routes\n")
     write(tmp_path, "document_service/routes.py", "import traceagent_shared.object_store as os_mod\nx = os_mod.build_s3_object_store\n")
-    write(tmp_path, "document_service/main.py", "from traceagent_shared.object_store import build_s3_object_store\n")
+    write(tmp_path, "document_service/main.py", "from traceagent_shared.object_store import build_s3_object_store\nfrom traceagent_shared.knowledge_store import build_knowledge_store\n")
 
     report = mod.check_architecture(tmp_path)
     flagged = {(v.file, v.rule) for v in report["python_violations"]}
     assert ("agent/service/file_extraction_agent/core/graph.py", "DIP_CONCRETE_DEP") in flagged
-    assert ("document_service/document_resources/reader.py", "INTERNAL_LAYER") in flagged
-    assert ("document_service/document_resources/reader.py", "DIP_CONCRETE_DEP") in flagged
+    assert ("agent/routes/file_extraction_agent.py", "DIP_CONCRETE_DEP") in flagged
+    assert ("document_service/document_resources/resources.py", "INTERNAL_LAYER") in flagged
+    assert ("document_service/document_resources/resources.py", "DIP_CONCRETE_DEP") in flagged
     assert ("document_service/document_resources/documents.py", "INTERNAL_LAYER") in flagged
     assert ("document_service/routes.py", "DIP_CONCRETE_DEP") in flagged
-    assert all(v.file != "document_service/main.py" for v in report["python_violations"])
+    assert all(v.file not in {"document_service/main.py", "agent/main.py"} for v in report["python_violations"])
 
 
 def test_frontend_layer_cycle_dotted_names_side_effects_and_accurate_lines(tmp_path: Path):

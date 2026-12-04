@@ -8,15 +8,15 @@ import pytest
 
 from agent_proto import agent_pb2 as pb
 from service.file_extraction_agent import application as route
-from service.file_extraction_agent.core.contracts import MessageDelta
+from service.file_extraction_agent.core.contracts import KnowledgeContext, MessageDelta
 
 
 @pytest.fixture
 def execution(monkeypatch):
-    async def prepare(refs):
-        return {"stub": True}
+    async def resolve(refs, *, knowledge_store=None):
+        return KnowledgeContext(bucket="res_test", model_id="m", dimension=2)
 
-    monkeypatch.setattr(route, "prepare_workspace", prepare)
+    monkeypatch.setattr(route, "resolve_knowledge_context", resolve)
     monkeypatch.setattr(route, "build_qa_model", lambda config: object())
 
 
@@ -98,14 +98,14 @@ def test_removed_cancel_rpc_is_unimplemented(rpc_channel):
 def test_cancel_during_prepare_cleans_before_any_event(rpc, monkeypatch):
     entered, cleaned = threading.Event(), threading.Event()
 
-    async def prepare(refs):
+    async def prepare(refs, *, knowledge_store=None):
         try:
             entered.set()
             await asyncio.Event().wait()
         finally:
             cleaned.set()
 
-    monkeypatch.setattr(route, "prepare_workspace", prepare)
+    monkeypatch.setattr(route, "resolve_knowledge_context", prepare)
     call = rpc.ChatCompletion(request(), timeout=5)
     try:
         assert entered.wait(2)

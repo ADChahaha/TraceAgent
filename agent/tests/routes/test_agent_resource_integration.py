@@ -1,7 +1,6 @@
-"""独立 document service 生成资源后，agent service 读取并执行问答的集成测试。"""
+"""独立 document service 写入在线知识库后，agent service 按需读取并执行问答的集成测试。"""
 
 import io
-import json
 import uuid
 
 import grpc
@@ -16,7 +15,6 @@ from traceagent_shared.object_store import parse_resource_path
 
 @pytest.fixture
 def session_id():
-    """每个测试用独立会话 id，资源发布进各自的 res_<session_id> 桶。"""
     return uuid.uuid4().hex[:12]
 
 
@@ -43,10 +41,16 @@ def upload(document_rpc, session_id):
     document.add_paragraph("付款期限为三十天。")
     data = io.BytesIO()
     document.save(data)
-    return document_rpc.PrepareResources(pb.PrepareResourcesRequest(session_id=session_id, files=[
-        pb.UploadedFile(filename="合同.docx", content=data.getvalue()),
-        pb.UploadedFile(filename="附件.docx", content=data.getvalue()),
-    ]), timeout=10)
+    return document_rpc.PrepareResources(
+        pb.PrepareResourcesRequest(
+            session_id=session_id,
+            files=[
+                pb.UploadedFile(filename="合同.docx", content=data.getvalue()),
+                pb.UploadedFile(filename="附件.docx", content=data.getvalue()),
+            ],
+        ),
+        timeout=10,
+    )
 
 
 def chat_request(refs, completion_id="cmp_resource"):
@@ -63,8 +67,10 @@ def _bucket(refs):
     return bucket
 
 
-def test_qa_uses_prepared_path_without_rebuilding_or_deleting(resources, document_rpc, rpc, monkeypatch, s3_store, session_id):
-    """document service 生成的资源可被 agent 两轮复用，问答不会重建或删除对象。"""
+def test_qa_uses_prepared_kb_without_rebuilding_or_creating_zip(
+    resources, document_rpc, rpc, monkeypatch, s3_store, kb_store, session_id
+):
+    """document service 写入在线知识库后，agent 两轮复用且只读消费，不产生 zip 也不修改知识库。"""
     from tests.file_extraction_agent.test_streaming_retry import StreamingModel
     from service.file_extraction_agent import application as qa_route
 
@@ -73,41 +79,40 @@ def test_qa_uses_prepared_path_without_rebuilding_or_deleting(resources, documen
     monkeypatch.setattr(qa_route, "build_qa_model", lambda config: model)
     refs = list(upload(document_rpc, session_id).resource_path)
     bucket = _bucket(refs)
-    before = sorted(s3_store.list_objects(bucket))
+    assert s3_store.get_object(bucket, "documents.zip") is None
+    before_manifest = kb_store.get_manifest(bucket)
+    before_raw = sorted(s3_store.list_objects(bucket))
     for cid in ("cmp_first", "cmp_second"):
         events = list(rpc.ChatCompletion(chat_request(refs, completion_id=cid), timeout=5))
         assert events[-1].type == "completion.completed"
         assert "".join(e.delta for e in events if e.type == "model_message.delta") == "前半后半"
         assert sum(e.type == "model_message.done" for e in events) == 1
-    assert sorted(s3_store.list_objects(bucket)) == before
+    assert sorted(s3_store.list_objects(bucket)) == before_raw
+    assert kb_store.get_manifest(bucket) == before_manifest
 
 
 def test_qa_rejects_unmanaged_resource_path(resources, rpc):
     """缺少 documents/index 定位的资源引用在首事件前返回 INVALID_ARGUMENT。"""
     with pytest.raises(grpc.RpcError) as error:
-        next(rpc.ChatCompletion(pb.ChatCompletionRequest(
-            completion_id="cmp_bad",
-            resource_path=[pb.ResourceRef(type="raw", location="s3://nonexistent/raw/a.pdf")],
-            messages=[pb.QaMessage(role="user", content="你好")],
-        ), timeout=5))
+        next(
+            rpc.ChatCompletion(
+                pb.ChatCompletionRequest(
+                    completion_id="cmp_bad",
+                    resource_path=[pb.ResourceRef(type="raw", location="s3://nonexistent/raw/a.pdf")],
+                    messages=[pb.QaMessage(role="user", content="你好")],
+                ),
+                timeout=5,
+            )
+        )
     assert error.value.code() == grpc.StatusCode.INVALID_ARGUMENT
 
 
-@pytest.mark.parametrize("damage", ["missing_index", "bad_version", "outside_reference"])
-def test_qa_rejects_damaged_resource_without_rebuilding(resources, document_rpc, rpc, s3_store, damage, session_id):
-    """索引缺失、清单版本错误、引用越界均由 agent 拒绝且不重建。"""
-    refs = list(upload(document_rpc, session_id).resource_path)
-    bucket = _bucket(refs)
-    if damage == "missing_index":
-        s3_store.delete_object(bucket, "index/vectors.npy")
-    elif damage == "bad_version":
-        manifest = json.loads(s3_store.get_object(bucket, "manifest.json").decode("utf-8"))
-        manifest["version"] = -1
-        s3_store.put_object(bucket, "manifest.json", json.dumps(manifest).encode("utf-8"))
-    else:
-        index = json.loads(s3_store.get_object(bucket, "index/index.json").decode("utf-8"))
-        index["chunks"][0]["covered_files"] = ["../../outside.md"]
-        s3_store.put_object(bucket, "index/index.json", json.dumps(index).encode("utf-8"))
+def test_qa_rejects_missing_knowledge_base_without_rebuilding(resources, rpc):
+    """会话知识库不存在时在首事件前返回 INVALID_ARGUMENT，不静默建库。"""
+    refs = [
+        pb.ResourceRef(type="documents", location="s3://res_missing_kb/documents?rev=1"),
+        pb.ResourceRef(type="index", location="s3://res_missing_kb/index?rev=1"),
+    ]
     with pytest.raises(grpc.RpcError) as error:
         next(rpc.ChatCompletion(chat_request(refs), timeout=5))
     assert error.value.code() == grpc.StatusCode.INVALID_ARGUMENT

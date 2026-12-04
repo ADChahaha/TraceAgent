@@ -32,6 +32,7 @@ def test_wheel_contains_resource_and_qa_modules(tmp_path):
         "service/file_extraction_agent/core/messages.py", "service/file_extraction_agent/core/model_invocation.py",
         "service/file_extraction_agent/core/executor.py",
     } <= names
+    assert "service/file_extraction_agent/core/tools/workspace.py" not in names
     assert "document_main.py" not in names
     assert not any(name.startswith(("service/document_processor/", "service/document_resources/")) for name in names)
     assert "routes/document_resources.py" not in names

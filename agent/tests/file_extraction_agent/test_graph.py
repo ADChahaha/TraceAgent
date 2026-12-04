@@ -23,7 +23,7 @@ def fake_build_tools(monkeypatch):
 
     monkeypatch.setattr(
         "service.file_extraction_agent.core.loop.build_tools",
-        lambda workspace: [_Tool(name) for name in ("ls", "grep", "read", "search_embedding")],
+        lambda context, knowledge_store: [_Tool(name) for name in ("ls", "grep", "read", "search_embedding")],
     )
 
 

@@ -8,13 +8,16 @@ from tests.async_helpers import async_items
 from agent_proto import agent_pb2 as pb
 from service.file_extraction_agent import application as qa_routes
 from langchain_core.messages import AIMessage, ToolMessage
+from service.file_extraction_agent.core.contracts import KnowledgeContext
 from service.file_extraction_agent.schemas import RunOptions
+
 
 @pytest.fixture
 def execution(monkeypatch):
-    async def fake_prepare(resource_path):
-        return {"stub": True}
-    monkeypatch.setattr(qa_routes, "prepare_workspace", fake_prepare)
+    async def fake_resolve(resource_path, *, knowledge_store=None):
+        return KnowledgeContext(bucket="res_test", model_id="m", dimension=2)
+
+    monkeypatch.setattr(qa_routes, "resolve_knowledge_context", fake_resolve)
     monkeypatch.setattr(qa_routes, "build_qa_model", lambda config: object())
 
 def request(**fields):
@@ -36,7 +39,7 @@ def test_real_graph_streams_native_chunks_and_retry_over_rpc(rpc, execution, mon
     if not cancel:
         model._release.set()
     monkeypatch.setattr(qa_routes, "build_qa_model", lambda config: model)
-    monkeypatch.setattr(loop, "build_tools", lambda workspace: [])
+    monkeypatch.setattr(loop, "build_tools", lambda context, knowledge_store: [])
     stream = rpc.ChatCompletion(request(), timeout=5)
     events = []
     try:

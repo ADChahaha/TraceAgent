@@ -38,7 +38,7 @@ def test_runtime_executes_model_and_tools_on_event_loop(resource_path, monkeypat
                 await asyncio.sleep(0)
                 return {"ok": True}
 
-        monkeypatch.setattr(loop, "build_tools", lambda workspace: [Tool()])
+        monkeypatch.setattr(loop, "build_tools", lambda context, knowledge_store: [Tool()])
         runtime = stream_completion(resource_path, Model(), [DocumentQaMessage(role="user", content="问题")])
         events = [event async for event in runtime]
         assert calls == ["model", "tool", "model"]
@@ -126,7 +126,7 @@ def test_tool_result_streams_before_sibling_finishes_and_cancel_cleans_up(resour
                 await started.wait()
                 return {"ok": True}
 
-        monkeypatch.setattr(loop, "build_tools", lambda workspace: [Tool()])
+        monkeypatch.setattr(loop, "build_tools", lambda context, knowledge_store: [Tool()])
         runtime = stream_completion(resource_path, Model(), [DocumentQaMessage(role="user", content="问题")])
         stream = runtime
         events = []

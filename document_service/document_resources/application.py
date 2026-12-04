@@ -1,17 +1,17 @@
-"""会话资源入口：只解析上传批次，复用已有文档与向量，处理成功后返回全量引用。
-
-校验 session_id、文件名与删除引用后固定使用 res_<session_id> 桶。
-原文件只列名称，增量构建或裁剪发布成功后写入、删除 raw；解析和 embedding
-失败不改桶。逐对象发布和 raw 写入没有远端原子回滚；同桶由 backend 串行化。
-"""
+"""会话资源入口：只解析上传批次，增量更新在线知识库，成功后再更新 raw 对象。"""
 
 from dataclasses import dataclass
 from io import BytesIO
 from typing import Any
 
+from traceagent_shared.knowledge_store import KnowledgeBaseNotFoundError, KnowledgeStore
 from traceagent_shared.object_store import ObjectStore, ResourceRef, parse_resource_path
 from document_service.document_processor import processor
-from document_service.document_resources.resources import publish_resources, remove_published_documents
+from document_service.document_resources.resources import (
+    publish_resources,
+    remove_published_documents,
+    resource_refs,
+)
 from document_service.document_resources.schemas import InputDocument, UploadedFile
 
 
@@ -32,48 +32,75 @@ def prepare_session_resources(
     files: list[UploadedFile],
     remove_raw: list[dict] = (),
     store: ObjectStore | None = None,
+    knowledge_store: KnowledgeStore | None = None,
 ) -> list[ResourceRef]:
-    """上传仅处理新增或替换文件、删除裁剪已有产物，返回全量引用。"""
+    """上传仅处理新增或替换文件、删除裁剪知识库来源，成功后更新 raw 并返回全量引用。"""
     if store is None:
         raise ValueError("store is required")
+    if knowledge_store is None:
+        raise ValueError("knowledge_store is required")
     bucket = _session_bucket(session_id)
     removed = _removed_names(remove_raw, bucket)
     uploads = _validated_uploads(files)
+    names = {key.removeprefix("raw/") for key in store.list_objects(bucket, "raw/")}
+
     if removed and not uploads:
-        names = {key.removeprefix("raw/") for key in store.list_objects(bucket, "raw/")}
         remaining = names - removed
-        refs = remove_published_documents(store, bucket, removed) if remaining and names & removed else []
-        if not remaining:
-            _delete_published(store, bucket)
+        if remaining:
+            if names & removed:
+                refs = remove_published_documents(knowledge_store, bucket, names & removed)
+            else:
+                manifest = knowledge_store.get_manifest(bucket)
+                if manifest is None:
+                    raise ValueError(f"missing published knowledge base for bucket: {bucket}")
+                refs = resource_refs(bucket, int(manifest["revision"]))
+        else:
+            refs = []
+            if names & removed:
+                _clear_knowledge_base(knowledge_store, bucket, names & removed)
         for name in names & removed:
             store.delete_object(bucket, f"raw/{name}")
-        if remaining and not refs:
-            refs = [ResourceRef(type="documents", location=f"s3://{bucket}/documents.zip"),
-                    ResourceRef(type="index", location=f"s3://{bucket}/index")]
-        refs.extend(ResourceRef(type="raw", location=f"s3://{bucket}/raw/{name}") for name in sorted(remaining))
+        if remaining:
+            refs.extend(ResourceRef(type="raw", location=f"s3://{bucket}/raw/{name}") for name in sorted(remaining))
         return refs
-    names = {key.removeprefix("raw/") for key in store.list_objects(bucket, "raw/")}
+
     if not uploads and not removed:
         raise ValueError("files or remove_raw must be non-empty")
     remaining = (names | uploads.keys()) - removed
     if not remaining:
+        if names & removed:
+            _clear_knowledge_base(knowledge_store, bucket, names & removed)
         for name in names & removed:
             store.delete_object(bucket, f"raw/{name}")
-        _delete_published(store, bucket)
         return []
+
     additions = {name: content for name, content in uploads.items() if name not in removed}
     if additions:
         documents = _parse_documents(additions)
-        refs = publish_resources(store, bucket, documents, incremental=bool(names), removed=removed)
+        refs = publish_resources(
+            knowledge_store,
+            bucket,
+            documents,
+            incremental=bool(names),
+            removed=removed,
+        )
     else:
-        refs = remove_published_documents(store, bucket, removed)
-    # 解析、向量构建及校验成功发布后才写 raw，失败不会留下待处理原文件。
+        refs = remove_published_documents(knowledge_store, bucket, removed)
+
+    # 解析、向量构建及知识库事务成功提交后才写/删 raw，失败不残留待处理原文件。
     for name, content in additions.items():
         store.put_object(bucket, f"raw/{name}", content)
     for name in names & removed:
         store.delete_object(bucket, f"raw/{name}")
     refs.extend(ResourceRef(type="raw", location=f"s3://{bucket}/raw/{name}") for name in sorted(remaining))
     return refs
+
+
+def _clear_knowledge_base(knowledge_store: KnowledgeStore, bucket: str, targets: set[str]) -> None:
+    try:
+        knowledge_store.delete_sources(bucket, sorted(targets))
+    except KnowledgeBaseNotFoundError:
+        pass
 
 
 def _session_bucket(session_id: str) -> str:
@@ -121,14 +148,6 @@ def _removed_names(remove_raw, bucket: str) -> set[str]:
             raise ValueError(f"remove_raw must reference raw in session bucket: {location!r}")
         removed.add(name)
     return removed
-
-
-def _delete_published(store: ObjectStore, bucket: str) -> None:
-    """会话无剩余文件时清理桶内已发布产物，raw/ 此时已为空。"""
-    store.delete_object(bucket, "documents.zip")
-    store.delete_object(bucket, "manifest.json")
-    for key in store.list_objects(bucket, "index/"):
-        store.delete_object(bucket, key)
 
 
 def _parse_documents(raws: dict[str, bytes]) -> list[InputDocument]:

@@ -92,10 +92,10 @@ class SessionResourceMixin:
         return self.resources
 
     async def read_block(self, key):
-        return await read_session_block(resources=self.resources, document_client=self.document_client, key=key)
+        return await read_session_block(resources=self.resources, knowledge_store=self.knowledge_store, key=key)
 
     async def read_document(self, key):
-        return await read_session_document(resources=self.resources, document_client=self.document_client, key=key)
+        return await read_session_document(resources=self.resources, knowledge_store=self.knowledge_store, key=key)
 
     async def download_file(self, resource_id):
         return await download_session_file(
@@ -106,7 +106,7 @@ class SessionResourceMixin:
         )
 
     async def list_documents(self):
-        return await list_session_documents(resources=self.resources, object_store=self.object_store)
+        return await list_session_documents(resources=self.resources, knowledge_store=self.knowledge_store)
 
     async def read_full_document(self, key):
-        return await read_session_full_document(resources=self.resources, object_store=self.object_store, key=key)
+        return await read_session_full_document(resources=self.resources, knowledge_store=self.knowledge_store, key=key)

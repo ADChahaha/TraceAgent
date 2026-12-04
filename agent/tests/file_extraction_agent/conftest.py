@@ -1,4 +1,4 @@
-"""用轻量 embedding 准备真实资源，返回资源定位数组，供问答运行时测试复用。"""
+"""用轻量 embedding 准备真实在线知识库资源，返回资源定位数组。"""
 
 import uuid
 
@@ -7,7 +7,7 @@ import pytest
 
 from document_service.document_resources import model, publish_resources
 from document_service.document_resources.schemas import InputDocument
-from traceagent_shared.object_store import build_s3_object_store
+from traceagent_shared.knowledge_store import build_knowledge_store
 
 
 @pytest.fixture
@@ -23,5 +23,12 @@ def resource_path(tmp_path, monkeypatch):
 
     monkeypatch.setattr(model, "get_embedder", lambda **kwargs: Embedder())
     bucket = f"res_{uuid.uuid4().hex[:8]}"
-    return publish_resources(build_s3_object_store(), bucket,
-                             [InputDocument(filename="contract.html", html="<h1>合同</h1><p>Either party may terminate.</p>")])
+    kb = build_knowledge_store()
+    try:
+        return publish_resources(
+            kb,
+            bucket,
+            [InputDocument(filename="contract.html", html="<h1>合同</h1><p>Either party may terminate.</p>")],
+        )
+    finally:
+        kb.close()

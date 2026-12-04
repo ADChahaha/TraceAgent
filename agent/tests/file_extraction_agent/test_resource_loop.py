@@ -1,9 +1,11 @@
-"""workspace payload 绑定工具执行器 → 图内仅消息 → 完整批次及取消边界。"""
+"""KnowledgeContext 绑定工具执行器 -> 图内仅消息 -> 完整批次及取消边界。"""
 
-from unittest.mock import Mock, AsyncMock
+from unittest.mock import AsyncMock, Mock
+
 from langchain_core.messages import AIMessage, ToolMessage
-from service.file_extraction_agent.core import loop
-from service.file_extraction_agent.core import executor
+
+from service.file_extraction_agent.core import executor, loop
+from service.file_extraction_agent.core.contracts import KnowledgeContext, MessageDelta, MessageStarted
 from service.file_extraction_agent.core.model import ConfiguredChatModel
 from service.file_extraction_agent.schemas import DocumentQaMessage, RunOptions
 
@@ -11,7 +13,8 @@ from service.file_extraction_agent.schemas import DocumentQaMessage, RunOptions
 async def test_workspace_graph_streams_tool_results_and_stops_after_cancel(monkeypatch):
     messages = [DocumentQaMessage(role="user", content="问题")]
     options = RunOptions(tool_execution_timeout=0.125)
-    workspace = {"stub": True}
+    context = KnowledgeContext(bucket="res_stub", model_id="m", dimension=2)
+    store = object()
     received = []
 
     class Tool:
@@ -22,8 +25,8 @@ async def test_workspace_graph_streams_tool_results_and_stops_after_cancel(monke
                 raise ValueError("invalid file")
             return "正文"
 
-    def bind_tools(context):
-        received.append(context)
+    def bind_tools(ctx, kb):
+        received.append((ctx, kb))
         return [Tool()]
 
     monkeypatch.setattr(loop, "build_tools", bind_tools)
@@ -46,19 +49,19 @@ async def test_workspace_graph_streams_tool_results_and_stops_after_cancel(monke
         ],
     )
     stream = loop.run_qa_stream(
-        workspace=workspace,
+        context=context,
+        knowledge_store=store,
         messages=messages,
         run_options=options,
         qa_model=ConfiguredChatModel(provider, use_stream=False),
     )
-    from service.file_extraction_agent.core.contracts import MessageStarted, MessageDelta
     assert isinstance(await anext(stream), MessageStarted)
     assert isinstance(await anext(stream), MessageDelta)
     assert isinstance(await anext(stream), AIMessage)
     batch = [await anext(stream), await anext(stream)]
     batch.sort(key=lambda result: result.tool_call_id)
     await stream.aclose()
-    assert all((isinstance(result, ToolMessage) for result in batch))
+    assert all(isinstance(result, ToolMessage) for result in batch)
     assert [(result.tool_call_id, result.name, result.status) for result in batch] == [
         ("a", "read", "success"),
         ("b", "read", "error"),
@@ -66,5 +69,5 @@ async def test_workspace_graph_streams_tool_results_and_stops_after_cancel(monke
     assert batch[1].additional_kwargs["tool_args"] == {"path": "bad"}
     assert [item async for item in stream] == []
     assert provider.ainvoke.call_count == 1
-    assert received == [workspace]
+    assert received == [(context, store)]
     assert timeouts == [0.125]

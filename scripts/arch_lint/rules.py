@@ -70,11 +70,18 @@ BACKEND_CONCRETE_CLIENTS = frozenset({
     "backend.services.document_client",
 })
 
-# 禁止在非装配根业务层直接导入具体 S3 客户端或工厂（须经 ObjectStore Protocol 注入）
+# 禁止在非装配根业务层直接导入具体存储客户端或工厂（须经 ObjectStore / KnowledgeStore Protocol 注入）
 CONCRETE_OBJECT_STORE_SYMBOLS = frozenset({
     "S3ObjectStore",
     "build_s3_object_store",
 })
+CONCRETE_KNOWLEDGE_STORE_SYMBOLS = frozenset({
+    "HttpKnowledgeStore",
+    "AsyncHttpKnowledgeStore",
+    "build_knowledge_store",
+    "build_async_knowledge_store",
+})
+CONCRETE_STORE_SYMBOLS = CONCRETE_OBJECT_STORE_SYMBOLS | CONCRETE_KNOWLEDGE_STORE_SYMBOLS
 
 # agent 包内纯核心编排层（只允许依赖 schemas 与 core.contracts，禁止依赖具体模型/工具/SDK）
 AGENT_PURE_CORE_FILES = frozenset({
@@ -86,6 +93,7 @@ AGENT_PURE_CORE_FILES = frozenset({
 })
 
 AGENT_LOOP_FILE = "agent/service/file_extraction_agent/core/loop.py"
+AGENT_COMPOSITION_ROOT = "agent/main.py"
 
 AGENT_FORBIDDEN_CORE_TARGETS = (
     "service.file_extraction_agent.core.model",
@@ -96,7 +104,7 @@ AGENT_FORBIDDEN_CORE_TARGETS = (
     "traceagent_shared",
 )
 
-# document_service 包内核心与路由模块禁止直接导入具体 S3 工厂（须由 main.py 装配根注入）
+# document_service 包内核心与路由模块禁止直接导入具体存储工厂（须由 main.py 装配根注入）
 DOCUMENT_SERVICE_COMPOSITION_ROOT = "document_service/main.py"
 
 # 前端严禁直连后端以下内部服务端口

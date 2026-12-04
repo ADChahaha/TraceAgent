@@ -5,13 +5,16 @@ from __future__ import annotations
 from pathlib import Path
 
 from scripts.arch_lint.rules import (
+    AGENT_COMPOSITION_ROOT,
     AGENT_FORBIDDEN_CORE_TARGETS,
     AGENT_LOOP_FILE,
     AGENT_PURE_CORE_FILES,
     BACKEND_ADAPTER_FILES,
     BACKEND_CONCRETE_CLIENTS,
     BACKEND_LAYER_RANK,
+    CONCRETE_KNOWLEDGE_STORE_SYMBOLS,
     CONCRETE_OBJECT_STORE_SYMBOLS,
+    CONCRETE_STORE_SYMBOLS,
     DOCUMENT_SERVICE_COMPOSITION_ROOT,
     Violation,
 )
@@ -24,7 +27,12 @@ DOC_RES_LAYER_RANK = {
     "routes": 4,
     "main": 5,
 }
-DOC_RES_DOMAIN_MODULES = frozenset({"documents", "html_tree", "index", "model", "resources", "reader"})
+DOC_RES_DOMAIN_MODULES = frozenset({"documents", "html_tree", "index", "model", "resources"})
+CONCRETE_STORE_MODULES = {
+    "traceagent_shared.object_store": CONCRETE_OBJECT_STORE_SYMBOLS,
+    "traceagent_shared.knowledge_store": CONCRETE_KNOWLEDGE_STORE_SYMBOLS,
+    "traceagent_shared.knowledge_store_http": CONCRETE_KNOWLEDGE_STORE_SYMBOLS,
+}
 
 
 def expanded_targets(module: str, names: list[str]) -> list[str]:
@@ -34,6 +42,47 @@ def expanded_targets(module: str, names: list[str]) -> list[str]:
         if name != "*":
             targets.append(f"{module}.{name}")
     return targets
+
+
+def _check_concrete_store_refs(
+    rel: str,
+    imports: list[tuple[int, str, list[str]]],
+    concrete_attrs: list[tuple[int, str]],
+    *,
+    composition_root: str,
+) -> list[Violation]:
+    violations: list[Violation] = []
+    if rel == composition_root:
+        return violations
+    fix = (
+        f"业务与路由层只依赖 ObjectStore / KnowledgeStore / AsyncKnowledgeStore 抽象协议，"
+        f"具体客户端与工厂函数须在 {composition_root} 装配根注入。"
+    )
+    for lineno, module, names in imports:
+        symbols = CONCRETE_STORE_MODULES.get(module)
+        if symbols and (symbols & set(names)):
+            bad = ", ".join(sorted(symbols & set(names)))
+            violations.append(
+                Violation(
+                    rule="DIP_CONCRETE_DEP",
+                    file=rel,
+                    line=lineno,
+                    message=f"'{rel}' imports concrete store symbol(s): {bad}",
+                    fix=fix,
+                )
+            )
+    for lineno, sym in concrete_attrs:
+        if sym in CONCRETE_STORE_SYMBOLS:
+            violations.append(
+                Violation(
+                    rule="DIP_CONCRETE_DEP",
+                    file=rel,
+                    line=lineno,
+                    message=f"'{rel}' references concrete store symbol '{sym}'",
+                    fix=fix,
+                )
+            )
+    return violations
 
 
 def _backend_layer(rel: str) -> str | None:
@@ -105,30 +154,11 @@ def check_backend_file(
                             fix="改依赖 backend.services.protocols 中的 AgentGateway / DocumentGateway 抽象协议，具体客户端仅在 backend/main.py 装配注入。",
                         )
                     )
-        if src_layer in {"services", "routes", "protocols"} and rel not in BACKEND_ADAPTER_FILES:
-            if module == "traceagent_shared.object_store" and (CONCRETE_OBJECT_STORE_SYMBOLS & set(names)):
-                bad = ", ".join(sorted(CONCRETE_OBJECT_STORE_SYMBOLS & set(names)))
-                violations.append(
-                    Violation(
-                        rule="DIP_CONCRETE_DEP",
-                        file=rel,
-                        line=lineno,
-                        message=f"'{rel}' imports concrete object store symbol(s): {bad}",
-                        fix="业务与路由层只依赖 ObjectStore Protocol，具体 S3ObjectStore/build_s3_object_store 须在 backend/main.py 装配根注入。",
-                    )
-                )
 
-    if rel != "backend/main.py" and src_layer in {"services", "routes", "protocols"}:
-        for lineno, sym in concrete_attrs:
-            violations.append(
-                Violation(
-                    rule="DIP_CONCRETE_DEP",
-                    file=rel,
-                    line=lineno,
-                    message=f"'{rel}' references concrete object store symbol '{sym}'",
-                    fix="业务与路由层只依赖 ObjectStore Protocol，具体 S3ObjectStore/build_s3_object_store 须在 backend/main.py 装配根注入。",
-                )
-            )
+    if src_layer in {"services", "routes", "protocols"} and rel not in BACKEND_ADAPTER_FILES:
+        violations.extend(
+            _check_concrete_store_refs(rel, imports, concrete_attrs, composition_root="backend/main.py")
+        )
     return violations
 
 
@@ -136,7 +166,11 @@ def _strip_agent_prefix(target: str) -> str:
     return target[len("agent.") :] if target.startswith("agent.") else target
 
 
-def check_agent_file(rel: str, imports: list[tuple[int, str, list[str]]]) -> list[Violation]:
+def check_agent_file(
+    rel: str,
+    imports: list[tuple[int, str, list[str]]],
+    concrete_attrs: list[tuple[int, str]] = (),
+) -> list[Violation]:
     violations: list[Violation] = []
     for lineno, module, names in imports:
         for raw_target in expanded_targets(module, names):
@@ -177,6 +211,9 @@ def check_agent_file(rel: str, imports: list[tuple[int, str, list[str]]]) -> lis
                             fix="保持依赖方向 schemas -> core -> application -> routes -> main，不要在 service 层反向导入 routes。",
                         )
                     )
+    violations.extend(
+        _check_concrete_store_refs(rel, imports, list(concrete_attrs), composition_root=AGENT_COMPOSITION_ROOT)
+    )
     return violations
 
 
@@ -240,28 +277,12 @@ def check_document_service_file(
                             file=rel,
                             line=lineno,
                             message=f"document_service layer '{src_layer}' must not depend on higher layer '{target_layer}' ({target})",
-                            fix="遵循单向分层 schemas -> protocols -> domain(documents/index/resources/reader) -> application -> routes -> main。",
+                            fix="遵循单向分层 schemas -> protocols -> domain(documents/index/resources) -> application -> routes -> main。",
                         )
                     )
-        if module == "traceagent_shared.object_store" and (CONCRETE_OBJECT_STORE_SYMBOLS & set(names)):
-            bad = ", ".join(sorted(CONCRETE_OBJECT_STORE_SYMBOLS & set(names)))
-            violations.append(
-                Violation(
-                    rule="DIP_CONCRETE_DEP",
-                    file=rel,
-                    line=lineno,
-                    message=f"'{rel}' imports concrete object store symbol(s): {bad}",
-                    fix="document_service 业务与路由模块只依赖 ObjectStore Protocol / ObjectStoreFactory，具体 build_s3_object_store 仅在 document_service/main.py 装配注入。",
-                )
-            )
-    for lineno, sym in concrete_attrs:
-        violations.append(
-            Violation(
-                rule="DIP_CONCRETE_DEP",
-                file=rel,
-                line=lineno,
-                message=f"'{rel}' references concrete object store symbol '{sym}'",
-                fix="document_service 业务与路由模块只依赖 ObjectStore Protocol / ObjectStoreFactory，具体 build_s3_object_store 仅在 document_service/main.py 装配注入。",
-            )
+    violations.extend(
+        _check_concrete_store_refs(
+            rel, imports, concrete_attrs, composition_root=DOCUMENT_SERVICE_COMPOSITION_ROOT
         )
+    )
     return violations

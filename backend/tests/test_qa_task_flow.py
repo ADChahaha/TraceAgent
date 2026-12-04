@@ -7,6 +7,7 @@ from fastapi.testclient import TestClient
 
 from backend.main import create_app
 from backend.core.config import BackendSettings
+from backend.tests.session_fakes import FakeKnowledgeStore, FakeStore
 from backend.tests.test_session_manager import FakeAgent, next_type
 
 
@@ -75,18 +76,25 @@ def test_session_files_bind_upload_and_delete(tmp_path):
 
 
 def test_read_block_returns_cited_paragraph(tmp_path):
-    agent = AutoAgent()
-    app = create_app(settings=BackendSettings(database_path=tmp_path / "blocks.sqlite3"), agent_client=agent)
+    kb = FakeKnowledgeStore()
+    store = FakeStore()
+    agent = AutoAgent(object_store=store, knowledge_store=kb)
+    app = create_app(
+        settings=BackendSettings(database_path=tmp_path / "blocks.sqlite3"),
+        agent_client=agent,
+        object_store=store,
+        knowledge_store=kb,
+    )
     with TestClient(app) as client:
         session_id = client.post("/chat/sessions").json()["session_id"]
         client.post(f"/chat/sessions/{session_id}/files",
                     files=[("files", ("test.pdf", b"%PDF-1.4", "application/pdf"))])
         key = "documents/0001-合同/0001-付款期限为三十天.md"
-        agent.block_texts[key] = "付款期限为三十天。"
+        kb.put_blocks(f"res_{session_id}", {key: "付款期限为三十天。"})
         response = client.get(f"/chat/sessions/{session_id}/blocks", params={"key": key})
         assert response.status_code == 200
         assert response.json() == {"key": key, "text": "付款期限为三十天。", "found": True}
-        assert agent.block_reads == [(f"res_{session_id}", [key])]
+        assert kb.read_calls == [(f"res_{session_id}", [key])]
         assert client.get(f"/chat/sessions/{session_id}/blocks",
                           params={"key": "documents/missing.md"}).status_code == 404
         assert client.get("/chat/sessions/missing/blocks",
@@ -107,14 +115,16 @@ def test_turn_uses_session_resources_after_upload(tmp_path):
 
 
 def test_file_download_and_document_read_endpoints(tmp_path):
-    """前端通道：raw 下载返回字节与文件名，documents 列表/内容走会话桶隔离。"""
-    import io
-    import zipfile
-    from backend.tests.test_session_manager import FakeStore
+    """前端通道：raw 下载返回字节与文件名，documents 列表/内容走知识库会话隔离。"""
     store = FakeStore()
-    agent = AutoAgent(object_store=store)
-    app = create_app(settings=BackendSettings(database_path=tmp_path / "files-api.sqlite3"),
-                     agent_client=agent, object_store=store)
+    kb = FakeKnowledgeStore()
+    agent = AutoAgent(object_store=store, knowledge_store=kb)
+    app = create_app(
+        settings=BackendSettings(database_path=tmp_path / "files-api.sqlite3"),
+        agent_client=agent,
+        object_store=store,
+        knowledge_store=kb,
+    )
     with TestClient(app) as client:
         session_id = client.post("/chat/sessions").json()["session_id"]
         rows = client.post(f"/chat/sessions/{session_id}/files",
@@ -126,10 +136,7 @@ def test_file_download_and_document_read_endpoints(tmp_path):
         assert "attachment" in downloaded.headers["content-disposition"]
         assert "UTF-8''%E5%90%88%E5%90%8C.pdf" in downloaded.headers["content-disposition"]
 
-        buffer = io.BytesIO()
-        with zipfile.ZipFile(buffer, "w") as archive:
-            archive.writestr("documents/0001-合同/0001-付款期限为三十天.md", "付款期限为三十天。")
-        store.put_object(f"res_{session_id}", "documents.zip", buffer.getvalue())
+        kb.put_blocks(f"res_{session_id}", {"documents/0001-合同/0001-付款期限为三十天.md": "付款期限为三十天。"})
 
         listed = client.get(f"/chat/sessions/{session_id}/documents")
         assert [entry["key"] for entry in listed.json()["documents"]] == [

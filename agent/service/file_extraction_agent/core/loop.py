@@ -1,21 +1,27 @@
-"""Agent 入口：workspace payload 与历史 → 绑定工具和消息 → 执行图 → 转换并输出类型化通知。
+"""Agent 入口：知识库上下文与历史 -> 绑定按需工具和消息 -> 执行图 -> 输出类型化通知。
 
 本模块消费 LangGraph messages/updates/custom，管理消息 ID 并转换增量、完整结果和失败通知。
-节点路由由 graph 决定；无效输入抛 ValueError，执行异常向运行时传播，关闭时等待内层流清理。
 """
 
 from __future__ import annotations
 
 from collections.abc import AsyncGenerator, Sequence
 from contextlib import aclosing
-from typing import Any, cast
+from typing import cast
 from uuid import uuid4
 
 from langchain_core.messages import AIMessage, AnyMessage, ToolMessage
 
 from service.file_extraction_agent.core.contracts import (
-    AgentOutput, MessageDelta, MessageStarted, ModelFailed, ModelRetry,
-    QaModel, Tool,
+    AgentOutput,
+    KnowledgeContext,
+    KnowledgeReader,
+    MessageDelta,
+    MessageStarted,
+    ModelFailed,
+    ModelRetry,
+    QaModel,
+    Tool,
 )
 from service.file_extraction_agent.core.graph import MODEL_MAX_ATTEMPTS, build_qa_graph
 from service.file_extraction_agent.core.messages import build_qa_messages, visible_text
@@ -27,20 +33,23 @@ QA_RECURSION_LIMIT = 10000
 
 async def run_qa_stream(
     *,
-    workspace: dict[str, Any],
+    context: KnowledgeContext,
+    knowledge_store: KnowledgeReader,
     messages: list[DocumentQaMessage],
     qa_model: QaModel,
     run_options: RunOptions | None = None,
 ) -> AsyncGenerator[AgentOutput, None]:
-    """校验 messages/workspace → 绑定子进程工具 → 执行并消费图流 → 输出模型消息或单个工具结果。"""
+    """校验输入 -> 绑定按需知识库工具 -> 执行并消费图流 -> 输出模型消息或单个工具结果。"""
     if not messages:
         raise ValueError("messages must be a non-empty list")
-    if not workspace:
-        raise ValueError("workspace is required")
+    if context is None or not context.bucket:
+        raise ValueError("knowledge context is required")
+    if knowledge_store is None:
+        raise ValueError("knowledge_store is required")
     async with aclosing(
         stream_qa_graph(
             qa_model=qa_model,
-            tools=build_tools(workspace),
+            tools=build_tools(context, knowledge_store),
             messages=build_qa_messages(messages),
             run_options=run_options,
         )
@@ -56,7 +65,7 @@ async def stream_qa_graph(
     messages: list[AnyMessage],
     run_options: RunOptions | None = None,
 ) -> AsyncGenerator[AgentOutput, None]:
-    """messages 通道输出可见增量 → updates 输出完整结果/重试 → 取消传播 → 关闭图流。"""
+    """messages 通道输出可见增量 -> updates 输出完整结果/重试 -> 取消传播 -> 关闭图流。"""
     graph = build_qa_graph(qa_model, tools, run_options)
     updates = graph.astream(
         {"messages": messages},
@@ -96,14 +105,16 @@ async def stream_qa_graph(
                         attempt = update["model_attempt"]
                         if attempt < MODEL_MAX_ATTEMPTS:
                             yield ModelRetry(
-                                message_id, attempt + 1, MODEL_MAX_ATTEMPTS,
-                                round(update["retry_delay_seconds"] * 1000), failure,
+                                message_id,
+                                attempt + 1,
+                                MODEL_MAX_ATTEMPTS,
+                                round(update["retry_delay_seconds"] * 1000),
+                                failure,
                             )
                         else:
                             yield ModelFailed(message_id, failure)
                     else:
                         message = cast(AIMessage, batch[0]).model_copy(update={"id": message_id})
-                        # 自定义非 LangChain 模型不产生原生回调；只能在完成时交付正文。
                         text = visible_text(message.content)
                         if text and not emitted_text:
                             yield MessageDelta(message_id, text)
