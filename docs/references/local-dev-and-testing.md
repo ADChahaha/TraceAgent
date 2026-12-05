@@ -30,6 +30,7 @@
 ## 代理、模型端点与文档门禁
 
 - 本机开启代理时，`curl` 调本地端口加 `--noproxy '*'`；调用模型 API 若报 `httpx.RemoteProtocolError` 或 `openai.APIConnectionError` 且堆栈经过 `httpcore/_sync/http_proxy.py`，用 `env -u HTTP_PROXY -u HTTPS_PROXY -u ALL_PROXY -u http_proxy -u https_proxy -u all_proxy` 清代理直连重试。
+- 本机存在 `ALL_PROXY=socks5://...` 等代理变量且未装 `socksio` 时，启动 [scripts/start.sh](../../scripts/start.sh) 前同样需按上述命令清代理后再启服务：虽然 [knowledge_store_http.py](../../shared/traceagent_shared/knowledge_store_http.py) 对回环地址已设 `trust_env=False`，但 [converter.py](../../document_service/document_processor/pdf/converter.py) 调用 `mineru` CLI 仍继承进程代理变量，会导致本地 PDF 上传直接报错（详见 [tech-debt-tracker.md](../exec-plans/tech-debt-tracker.md)）。
 - Hugging Face 公开模型下载若因本机隐式 token 报 401，在根目录 `config.toml` 的 `[huggingface]` 中设 `disable_implicit_token = true`（或显式设环境变量 `HF_HUB_DISABLE_IMPLICIT_TOKEN=1`）。
 - 全仓配置统一从仓库根目录 `config.toml` 读取（模板见 [config.example.toml](../../config.example.toml)，可通过 `TRACEAGENT_CONFIG` 指定路径），优先级为代码默认值 < `config.toml` < 进程 `os.environ`；运行态不再读取 `.env`；改 `config.toml` 未生效时先检查 shell 是否残留导出过的旧 `BASE_URL`/`MODEL`/`OPENAI_API_KEY`。
 - OpenAI 兼容端点接入：

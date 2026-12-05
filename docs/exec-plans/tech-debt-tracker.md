@@ -5,6 +5,8 @@
 ## 待修缺陷（中高优先级）
 
 - `frontend` 尾随来源段截断风险：`splitTrailingSourcesSection`（[markdown-evidence.tsx](../../frontend/src/components/markdown-evidence.tsx) L167-L182）在 `citation` 模式下倒序命中 `Sources`/`References`/`来源`/`引用` 标题即无条件丢弃后续全部内容，未校验该节是否仅含引用链接列表，存在误删合法正文末尾小节风险。
+- `frontend` / `document_service` PDF 来源行不可直接点击阅读：[html.py](../../document_service/document_processor/pdf/html.py) L56 为 PDF 生成 `<title>Processed Document</title>`，[html_tree.py](../../document_service/document_resources/html_tree.py) L71-L75 与 [documents.py](../../document_service/document_resources/documents.py) L49-L53 优先取 `<head><title>` 拼接 `-Processed Document` 目录后缀（DOCX 在 [docx_processor.py](../../document_service/document_processor/docx/docx_processor.py) L201 为 `<title>Processed DOCX</title>`），而 [source-reader.tsx](../../frontend/src/components/session/source-reader.tsx) L11-L13 的 `documentLabel` 仅剥离 `-Processed (?:DOCX|PDF)$`，导致 [documents.tsx](../../frontend/src/components/session/documents.tsx) L105-L111 匹配 `matchedRoot` 失败，PDF 在 `Sources` 列表渲染为不可点击 `<span>` 且阅读器标题与下拉框保留 `-Processed Document` 后缀（点击引用或下拉切换仍可阅读）。
+- `document_service` / `backend` MinerU 代理透传与错误超时误判：[knowledge_store_http.py](../../shared/traceagent_shared/knowledge_store_http.py) L21-L88 对回环地址已设 `trust_env=False`，但 [converter.py](../../document_service/document_processor/pdf/converter.py) L100-L105 的 `build_mineru_env()` 原样继承宿主机代理环境变量；当存在 `ALL_PROXY=socks5://...` 且未装 `socksio` 时，`mineru` 内部 `httpx.AsyncClient(timeout=timeout, ...)` 直接抛 `ImportError` 阻断 PDF 解析（502），且 [user_errors.py](../../backend/services/user_errors.py) L69/L84 按 `"timeout"` 子串匹配会把堆栈文本中的 `timeout=timeout` 误映射为超时提示。
 
 ## 已知架构限制与待清理项（低优先级，按需立项）
 
