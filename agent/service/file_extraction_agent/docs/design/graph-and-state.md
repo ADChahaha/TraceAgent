@@ -5,8 +5,8 @@
 ## 执行输入与 `QaState`
 
 - `QaState` 继承 `MessagesState`，增加 `model_attempt`、`model_failure`、`retry_delay_seconds`。
-- 只有校验通过的完整消息进入 `messages`；失败尝试的部分文本不进入历史。workspace payload、运行参数和工具运行参数均保存在图状态之外。
-- `run_qa_stream` 为 Agent 核心接口：校验非空消息和 workspace -> `build_tools` 为四个工具绑定同一 payload -> `build_qa_messages` 转换完整历史 -> `stream_qa_graph` 执行图并转换输出。关闭流时通过 `aclosing` 关闭内层生成器并等待原生图流 `aclose`。
+- 只有校验通过的完整消息进入 `messages`；失败尝试的部分文本不进入历史。`KnowledgeContext`、`KnowledgeReader` 与运行参数均保存在图状态之外。
+- `run_qa_stream` 为 Agent 核心接口：校验非空消息和 `KnowledgeContext` -> `build_tools(context, knowledge_store)` 为四个工具绑定知识库读取通道 -> `build_qa_messages` 转换完整历史 -> `stream_qa_graph` 执行图并转换输出。关闭流时通过 `aclosing` 关闭内层生成器并等待原生图流 `aclose`。
 - `RunOptions` 只保留 `tool_execution_timeout`（默认 60 秒），已删除 `max_tool_calls`；LangGraph 递归保护仍为 10000，由 `graph.py` 内部配置。
 
 ## `graph.py` 与重试退避

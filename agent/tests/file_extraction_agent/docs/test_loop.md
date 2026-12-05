@@ -23,10 +23,10 @@ messages.py 的 build_qa_messages 直接接收消息列表；独立 graph.py 的
 - `test_qa_accepts_terminal_stop_message_without_tool_calls`：验证 `finish_reason=stop` 这类 terminal stop signal 仍会作为自然文本终态处理。
 - `test_qa_rejects_plan_only_message_without_terminal_stop_signal`：验证只有计划性文本、没有工具调用、也没有 terminal stop signal 的模型响应不能被当成完成结果。
 
-执行输入改为资源路径；`test_qa_stream_yields_only_original_messages` 验证模型消息和整批工具结果。工具与 prompt 测试仅构造文件树，不依赖 manager 初始化状态。
+执行输入使用 `KnowledgeContext` 与注入的 `knowledge_store`；`test_qa_stream_yields_only_original_messages` 验证模型消息和逐个工具结果。核心图与 prompt 测试直接构造 `KnowledgeContext`，不依赖 manager 初始化状态。
 
 测试使用协程与异步迭代器驱动实际 Agent 链路；模型替身提供 astream/ainvoke，取消等待使用事件循环。
-工具执行替身通过 `run_tool(execute)` 归一化失败；不再传入未使用的状态、工具名或参数。
+工具执行超时与异常测试直接构造 `SlowTool`/`BrokenTool` 传入 `executor._execute_tools_parallel` 验证失败消息归一化与迟到结果隔离。
 
 - `test_qa_uses_explicit_non_streaming_model`：显式 BoundModel(use_stream=False) 只调用 ainvoke 并返回完整消息。
 - `test_qa_returns_incomplete_response_failure`：缺失工具调用的响应返回明确的 without tool calls 失败说明，不在单次调用内重试。

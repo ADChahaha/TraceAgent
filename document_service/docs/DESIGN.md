@@ -4,7 +4,7 @@ document service 是独立的文档资源生产服务，不导入 agent 的问�
 
 ## 资源流程
 
-会话原始文件保存在桶 `res_<session_id>` 的 `raw/` 前缀下，解析后的 Markdown 目录树、正文块、FTS5 与向量索引直接增量写入同桶在线知识库 `notebook.sqlite`（由 `storage` 第 1 层提供 `/kb/{bucket}/...` HTTP 接口）。上传只处理新批次，纯删除只按 `source_id` 删库，问答与前端阅读均从同知识库按需检索。
+会话原始文件保存在桶 `res_<session_id>` 的 `raw/` 前缀下，解析后的 Markdown 目录树、正文块与向量索引直接增量写入同桶在线知识库 `notebook.sqlite`（由 `storage` 第 1 层提供 `/kb/{bucket}/...` HTTP 接口）。上传只处理新批次，纯删除只按 `source_id` 删库，问答与前端阅读均从同知识库按需检索。
 
 ```text
 PrepareResources(session_id, files, remove_raw)

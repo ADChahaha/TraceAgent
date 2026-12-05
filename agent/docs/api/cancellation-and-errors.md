@@ -22,7 +22,7 @@ finally:
   -> grpc.aio 取消对应 handler
   -> 取消沿 await 传播到模型/图执行
   -> aclosing 逐层关闭生成器
-  -> executor 清理工具 Task，run_operation finally kill 子进程
+  -> executor 清理工具 Task，worker_client.encode_query finally kill 编码子进程
 ```
 
 - `application.stream_completion` 是异步生成器函数，预检后输出带 `seq` 的业务事件；无 manager、运行时对象、独立 producer 或内存事件队列。

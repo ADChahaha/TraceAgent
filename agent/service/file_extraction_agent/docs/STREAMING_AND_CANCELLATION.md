@@ -6,7 +6,7 @@
 ```text
 ChatCompletion(resource_path, messages)
   → 路由适配普通参数，application.stream_completion 预检资源、装配模型
-  → loop.run_qa_stream 使用已准备的 workspace 绑定工具并转换模型消息
+  → loop.run_qa_stream 使用 KnowledgeContext 与注入的 KnowledgeReader 绑定工具并转换模型消息
   → graph.build_qa_graph 编译 agent / retry_wait / tools
   → loop 消费 graph.astream(messages, updates, custom)
       ├─ messages：可见模型 chunk → MessageStarted / MessageDelta
@@ -31,7 +31,7 @@ graph 在同一配置下最多请求五次，失败经 updates 通知后进入 r
 ```text
 executor 接收 tool_calls、tools、共享 timeout 和 on_result
   -> 为每项 create_task，await tool.ainvoke
-  -> 工具经 worker_client.run_operation 启动一次性子进程并等待 stdout
+  -> ls/grep/read 经 KnowledgeReader 异步查询第 1 层知识库；search_embedding 经 worker_client.encode_query 启动一次性编码子进程并调知识库向量检索
   -> asyncio.wait(FIRST_COMPLETED) 等待下一项完成或共享 deadline
   -> 完成项归一化成 ToolMessage，立即调用 on_result
   -> graph writer 写 custom → loop → application 生成 tool_completed / tool_failed
@@ -39,7 +39,7 @@ executor 接收 tool_calls、tools、共享 timeout 和 on_result
   -> graph 再调用下一轮模型
 ```
 
-普通异常和超时转换为失败结果；超时或取消会停止 run_operation 并 kill 未完成的工具子进程，
+普通异常和超时转换为失败结果；取消或超时会取消未完成工具 Task 并由 worker_client finally kill 编码子进程，
 不等待其自然结束。loop 不再次输出 tools updates，避免重复事件。结果通过 tool_call_id 配对，
 交付顺序可以不同于调用顺序。
 

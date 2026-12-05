@@ -5,15 +5,15 @@
 ## 执行流程与参数
 
 ```text
-校验非空 query
-  -> 一次性工具子进程从 workspace.index 解码 chunks 与 vectors
-  -> 加载清单指定的 OpenVINO 查询模型 -> encode([query])
-  -> 归一化查询向量，按相似度排序
-  -> 返回候选片段与 covered_files
+校验非空 query（若 KnowledgeContext.dimension <= 0 直接返回空 results，不起子进程）
+  -> worker_client.encode_query 启动一次性纯 OpenVINO 子进程加载查询模型并编码单条 query（L2 归一化 float32 向量）
+  -> finally 清理/强杀子进程
+  -> 调用 knowledge_store.search_vectors (/kb/{bucket}/search)，由第 1 层对 chunks 向量矩阵执行余弦点积排序
+  -> 返回前 top_k 候选片段与 covered_files
 ```
 
 - 不重建文档向量，不支持 `scope` 参数。
-- `top_k` 默认 5，范围限制为 1-20；传 0 使用默认值。
+- `top_k` 默认 5，范围限制为 1-50；传 0 使用默认值。
 
 ## 结果结构示例
 
