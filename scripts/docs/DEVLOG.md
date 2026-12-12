@@ -18,7 +18,7 @@
 
 安装脚本原先没有安装 storage 和 embeddings 扩展依赖，导致服务虽可探活，文档索引生成却缺少运行时。现统一安装 storage、agent[dev,embeddings] 和 document_service[dev,embeddings]。
 
-启动脚本在未配置外部 S3 地址时，先通过 `storage.main:create_app --factory` 启动本地 storage，再向各服务导出同一 endpoint。显式配置外部 S3 时复用外部服务。子进程通过 exec 启动，清理前移除信号 trap，避免停止脚本时只终止外层 shell 或重复清理。
+启动脚本在未配置外部存储 地址时，先通过 `storage.main:create_app --factory` 启动本地 storage，再向各服务导出同一 endpoint。显式配置外部存储 时复用外部服务。子进程通过 exec 启动，清理前移除信号 trap，避免停止脚本时只终止外层 shell 或重复清理。
 
 回归测试先复现依赖遗漏、storage 未启动及退出清理失败，再验证安装参数、本地与外部 storage 模式、环境传递和进程退出。
 

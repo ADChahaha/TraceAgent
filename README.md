@@ -66,12 +66,12 @@ api_transport = "responses"
 脚本会同时启动本地对象存储、文档服务、Agent、后端和前端，按 `Ctrl+C` 一键停止。
 
 <details>
-<summary>常用配置与首次启动说明（标题模型、PDF 语言、外部 S3、HF 401）</summary>
+<summary>常用配置与首次启动说明（标题模型、PDF 语言、外部存储、HF 401）</summary>
 
 - **独立标题模型**：在 `config.toml` 中配置 `[title_model]` 可用更轻量的模型异步生成会话标题，留空默认复用 `[model]`；所有配置项也支持同名环境变量覆盖。
 - **首次启动下载 embedding 模型**：`document_service` 启动时会从 Hugging Face 加载并预热 OpenVINO embedding 模型。若本机残留旧 HF token 导致拉公开模型报 401，将 `[huggingface].disable_implicit_token` 设为 `true`。
 - **PDF 识别语言**：PDF 使用 MinerU 解析，可在 `[document_service].mineru_lang` 中调整语言。
-- **对象存储与数据库**：对象存储默认落盘在本地 `storage/data`，已有 MinIO 或 S3 服务时填写 `[storage].endpoint_url` 即可复用。会话默认存在 `backend/backend.sqlite3`（面向单人本地使用，无登录鉴权）。
+- **对象存储与数据库**：对象存储默认落盘在本地 `storage/data`，如已单独部署 `storage`，将 `[storage].endpoint_url` 设为其地址。该地址须同时提供 S3 兼容接口和 `/kb` 知识库接口，单独的 S3 或 MinIO 无法满足要求。会话默认存在 `backend/backend.sqlite3`（面向单人本地使用，无登录鉴权）。
 
 </details>
 

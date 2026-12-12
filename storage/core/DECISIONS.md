@@ -5,7 +5,7 @@
 ## 1. 用纯 Python 本地 S3 兼容 HTTP 服务作为服务间文件交接层
 
 - 决定：由 `DirectoryObjectStore` 将 `bucket/key` 映射到本地目录，通过 FastAPI 暴露 S3 wire 协议；首版不做签名鉴权、版本、副本、配额与加密。
-- 原因：让 `document_service`、`agent`、`backend` 统一用 `boto3` 和 `s3://<bucket>/<key>` 语义存取文件，未来切换真实 S3 或 MinIO 只需替换 `S3_ENDPOINT_URL`，无需改业务代码。
+- 原因：用 `s3://<bucket>/<key>` 标识原始文件，避免服务之间依赖同一文件系统。对象协议只覆盖文件读写，知识库另需同一地址下的 `/kb` 接口。
 - 排除：让多服务直接共享本机绝对文件路径，或在本地开发阶段强依赖外部容器化 MinIO。
 
 ## 2. 严格路径白名单与标准 S3 XML 错误码

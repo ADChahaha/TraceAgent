@@ -2,9 +2,9 @@
 
 ## 目标
 
-`storage` 是一个本地、纯 Python 的 S3 兼容对象存储 HTTP 服务，与 `agent`、`backend`
-平级。它让 agent（以及将来 backend）用统一的 S3 语义（bucket + key）存取文件，
-底层实际落在本地目录。将来切换到真 S3/MinIO 时，调用方只改 endpoint，业务代码不变。
+`storage` 是可独立部署的 HTTP 服务。`document_service` 写入原始文件和知识库，`agent` 与 `backend` 通过网络读取数据。三个服务共用同一存储地址。
+
+该地址同时提供 S3 兼容对象接口和 `/kb` 知识库接口。只提供对象接口的 S3 或 MinIO 无法处理知识库写入与查询。
 
 ## 工作原理
 

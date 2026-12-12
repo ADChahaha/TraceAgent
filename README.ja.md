@@ -66,12 +66,12 @@ api_transport = "responses"
 ローカルのオブジェクトストレージ、文書サービス、Agent、バックエンド、フロントエンドが一括起動し、`Ctrl+C` で停止します。
 
 <details>
-<summary>主な設定と初回起動の補足（タイトル用モデル・PDF 言語・外部 S3・HF 401）</summary>
+<summary>主な設定と初回起動の補足（タイトル用モデル・PDF 言語・外部ストレージ・HF 401）</summary>
 
 - **タイトル生成用モデル**：`config.toml` の `[title_model]` を設定すると、軽量な別モデルでセッションタイトルを非同期生成できます。未設定時は `[model]` を共用します。各項目は同名の環境変数でも上書き可能です。
 - **初回起動時の embedding モデル取得**：`document_service` は起動時に Hugging Face から OpenVINO 用 embedding モデルを取得しウォームアップします。ローカルに残った HF token で公開モデルが 401 になる場合は `[huggingface].disable_implicit_token = true` を設定してください。
 - **PDF の解析言語**：PDF は MinerU で解析します。言語は `[document_service].mineru_lang` で変更できます。
-- **ストレージと DB**：オブジェクトストレージは既定でローカルの `storage/data` に保存されます。既存の MinIO や S3 を使う場合は `[storage].endpoint_url` を指定してください。会話履歴は `backend/backend.sqlite3` に保存されます（単一ユーザーのローカル利用向け・認証なし）。
+- **ストレージと DB**：オブジェクトストレージは既定でローカルの `storage/data` に保存されます。`storage` を別途起動している場合は、`[storage].endpoint_url` にその URL を指定してください。同じ URL で S3 互換 API と `/kb` ナレッジベース API の両方を提供する必要があり、S3 や MinIO 単体では利用できません。会話履歴は `backend/backend.sqlite3` に保存されます（単一ユーザーのローカル利用向け・認証なし）。
 
 </details>
 

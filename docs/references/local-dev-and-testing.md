@@ -6,6 +6,7 @@
 
 - Python 环境统一使用 Conda `agent-gate`（Python 3.11）；安装依赖并构建前端运行 [scripts/install.sh](../../scripts/install.sh)，一键启停 5 个本地服务运行 [scripts/start.sh](../../scripts/start.sh)（CI 见 [.github/workflows/ci.yml](../../.github/workflows/ci.yml) 与 [.github/docs/DESIGN.md](../../.github/docs/DESIGN.md)）。
 - [scripts/start.sh](../../scripts/start.sh) 默认以生产模式启动（无 `--reload`，避免 watcher 高 CPU 引发卡顿）：修改 `backend`/`agent`/`document_service` Python 代码后须重启对应进程才生效；修改前端代码后须先重跑 `pnpm --dir frontend build` 再重启。
+- 设置 `S3_ENDPOINT_URL` 或配置文件中 `[storage]` 的 `endpoint_url` 后，启动脚本会跳过本地 `storage`。外部地址须同时支持对象读写和知识库查询，详见[存储服务设计](../../storage/docs/DESIGN.md)。
 - `start.sh` 仅等待 1 秒校验进程存活，不阻塞等待服务就绪；打印 running 时 `document_service` 可能仍在后台预热 OpenVINO embedding 模型，需等探活通过后再发起上传。
 - 探活口径：`backend` 为 `GET /healthz`（不是 `/health`）；`agent` 与 `document_service` 使用标准 gRPC Health（`python agent/main.py --check-health 127.0.0.1:8001` 与 `python -m document_service.main --check-health 127.0.0.1:8002`）。
 - PDF 解析依赖 `mineru` CLI：在已激活 `agent-gate` 环境中代码通过 `shutil.which("mineru")` 自动定位，无需设置无意义的 `MINERU_BIN="mineru"`；仅在未激活环境通过子进程调用时需显式指定 `MINERU_BIN` 指向 `agent-gate/bin/mineru`。
